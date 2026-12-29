@@ -6,7 +6,34 @@ which is why it can live in the portal rather than being added to another app.
 
 import frappe
 from frappe import _
-from frappe.utils import flt, get_datetime, nowdate, nowtime
+from frappe.utils import flt, get_datetime, getdate, nowdate, nowtime
+
+
+@frappe.whitelist()
+def fuel_stock_on_date(warehouse, on_date=None):
+	"""Diesel and Petrol in a warehouse as at the end of a date.
+
+	`on_date` empty means today, which is what a new entry wants. A back-dated
+	entry passes its own date, so the card shows what was actually in the tank
+	then - the figure ERPNext will measure the issue against.
+	"""
+	stock = {"Diesel": 0, "Petrol": 0}
+	if not warehouse:
+		return stock
+
+	from erpnext.stock.utils import get_stock_balance
+
+	posting_date = getdate(on_date) if on_date else getdate(nowdate())
+	for item in stock:
+		try:
+			# end of that day: an entry is posted at the clock time it is saved,
+			# so the whole day's movements count
+			stock[item] = flt(get_stock_balance(item, warehouse, posting_date, "23:59:59"))
+		except Exception:
+			# an item or warehouse this site does not have is simply zero here;
+			# the save itself is still checked by ERPNext
+			stock[item] = 0
+	return stock
 
 
 @frappe.whitelist()
@@ -139,7 +166,7 @@ def pos_profiles_for_company(doctype, txt, searchfield, start, page_len, filters
 FACE_TOLERANCE = 0.45
 # A second scan closes the day, but not one taken moments after the first - a double
 # tap at the camera would otherwise end somebody's day with nothing worked.
-FACE_LOGOUT_GAP_MIN = 2
+FACE_LOGOUT_GAP_MIN = 30
 
 # how much clearer than the runner-up the winner has to be. Below this the two faces are
 # too close to call and the caller is given both rather than a guess.
@@ -284,6 +311,61 @@ def _labour_centres(labour):
 		filters={"parent": labour, "parenttype": "Labour Information"},
 		pluck="name_of_centre_and_location",
 	)
+
+
+def _centre_picks(chosen):
+	"""One centre or several: the camera sends a name, or a list of them."""
+	if not chosen:
+		return []
+	picked = chosen
+	if isinstance(chosen, str):
+		text = chosen.strip()
+		if text.startswith("["):
+			import json as _json
+
+			try:
+				picked = _json.loads(text)
+			except ValueError:
+				picked = [text]
+		else:
+			picked = [text]
+	if not isinstance(picked, (list, tuple)):
+		picked = [picked]
+	seen, names = set(), []
+	for item in picked:
+		name = str(item).strip()
+		# the order they were ticked in is kept: the first is the one the log carries
+		if name and name not in seen:
+			seen.add(name)
+			names.append(name)
+	return names
+
+
+def _record_centre_visits(log_name, labour, on_date, centres):
+	"""Every centre this person was at today, one row each, beside the attendance.
+
+	The Attendance Log carries the first of them and nothing about it changes. These
+	rows are what make a second or third farm visible at all, and a report can read
+	them without the attendance itself having to grow a field it does not own.
+	"""
+	if not centres:
+		return
+	# The flag means one thing only: this is the centre the Attendance Log itself
+	# carries. Reading it off the log rather than off this list's first position
+	# keeps it true when the function runs twice - a retry with the rows already
+	# written was marking a second centre primary as well.
+	on_log = frappe.db.get_value("Attendance Log", log_name, "centre__location_al")
+	for centre in centres:
+		if frappe.db.exists("Attendance Centre Visit",
+				{"attendance_log": log_name, "centre": centre}):
+			continue
+		visit = frappe.new_doc("Attendance Centre Visit")
+		visit.attendance_log = log_name
+		visit.labour = labour
+		visit.visit_date = on_date
+		visit.centre = centre
+		visit.is_primary = 1 if centre == on_log else 0
+		visit.insert(ignore_permissions=True)
 
 
 def _resolve_labour_centre(labour, latitude, longitude, hint=None, chosen=None):
@@ -566,27 +648,32 @@ def face_mark_attendance(captured_image=None, latitude=None, longitude=None, cen
 			"distance": round(best_distance, 4),
 		}
 
-	# their own record decides the centre now - the camera never has to be told
-	resolved, theirs = _resolve_labour_centre(
-		match["labour"], latitude, longitude, hint=centre, chosen=chosen_centre)
-	if not resolved:
-		if theirs:
-			frappe.cache().delete(claim)
-			return _face_fail(
-				"centre_choice",
-				_("{0} is posted to more than one centre. Tap the one you are at.").format(match["labour_name"]),
-				labour=match["labour"], labour_name=match["labour_name"], centres=theirs,
-			)
-		# no centre on the record and none from the device: every centre is offered,
-		# so the day's attendance is not held up by a master nobody has filled in yet
+	# Anybody posted to more than one centre is asked, every time. The camera's own
+	# centre and the phone's position used to settle it quietly, and they were wrong
+	# often enough to matter: 75 days on record carry a centre the day's shifts
+	# contradict, and 47 days are people who worked at two centres anyway. A guess
+	# that is usually right still puts a day's wage on the wrong field, and nobody
+	# standing at the camera can see that it happened. One tap is cheaper.
+	# Posted to exactly one centre? Then there is nothing to ask, and it still does not.
+	# Everybody is asked, every time, and every centre is on offer. Where a person
+	# is posted settles nothing: somebody posted to one farm who spent today at
+	# another had no way of saying so, and the day's wage went to the farm on the
+	# master. Their own centres are listed first, so the usual answer is still the
+	# first thing under the thumb.
+	all_centres = frappe.get_all("Centre and Location Details", pluck="name", order_by="name")
+	theirs = _labour_centres(match["labour"])
+	offered = [name for name in theirs if name in all_centres]
+	offered += [name for name in all_centres if name not in offered]
+
+	picks = [name for name in _centre_picks(chosen_centre) if name in all_centres]
+	if not picks:
 		frappe.cache().delete(claim)
 		return _face_fail(
-			"no_centre",
-			_("{0} has no centre on their record. Tap the one you are at, and add it to their master.").format(match["labour_name"]),
-			labour=match["labour"], labour_name=match["labour_name"],
-			centres=frappe.get_all("Centre and Location Details", pluck="name", order_by="name"),
+			"centre_choice",
+			_("Tick where {0} is working today.").format(match["labour_name"]),
+			labour=match["labour"], labour_name=match["labour_name"], centres=offered,
 		)
-	centre = resolved
+	centre = picks[0]
 
 	log = frappe.new_doc("Attendance Log")
 	log.date_al = today
@@ -599,6 +686,8 @@ def face_mark_attendance(captured_image=None, latitude=None, longitude=None, cen
 		# Frappe keeps a Geolocation field as GeoJSON, which is [lng, lat]
 		log.geolocation = json.dumps({"type": "Point", "coordinates": [flt(longitude), flt(latitude)]})
 	log.insert()
+	# the first is already on the log; the rest exist only here
+	_record_centre_visits(log.name, match["labour"], today, picks or [centre])
 	frappe.cache().delete(claim)
 
 	return {
@@ -607,6 +696,7 @@ def face_mark_attendance(captured_image=None, latitude=None, longitude=None, cen
 		"labour": match["labour"],
 		"labour_name": match["labour_name"],
 		"centre": centre,
+		"centres": picks or [centre],
 		"attendance_log": log.name,
 		"log_in": str(log.log_in_al),
 		"distance": round(best_distance, 4),
@@ -705,3 +795,24 @@ def face_attendance_readiness():
 		"tolerance": _face_setting("agriventure_face_tolerance", FACE_TOLERANCE),
 		"margin": _face_setting("agriventure_face_margin", FACE_MARGIN),
 	}
+
+
+@frappe.whitelist()
+def payment_mode_types(modes=None):
+	"""The Mode of Payment `type` for each name given, as {mode: type}.
+
+	The till needs this to tell a cash overpayment from an electronic one. Taking more
+	than the bill on a card or a UPI handset is not the same as taking more in cash:
+	ERPNext books the difference as change against the profile's cash account either
+	way, so the drawer ends the day short money that never left it.
+
+	Read rather than guessed from the name, because a name is not a reliable signal.
+	"""
+	names = frappe.parse_json(modes) if isinstance(modes, str) else (modes or [])
+	names = [name for name in names if name]
+	if not names:
+		return {}
+	rows = frappe.get_all(
+		"Mode of Payment", filters={"name": ["in", names]}, fields=["name", "type"]
+	)
+	return {row.name: row.type for row in rows}

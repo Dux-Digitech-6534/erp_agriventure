@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 
 import frappe
 from frappe import _
-from frappe.utils import cint, flt, getdate, nowdate
+from frappe.utils import cint, flt, fmt_money, getdate, nowdate
 
 
 DOCTYPES = {
@@ -48,6 +48,19 @@ DOCTYPES = {
 		"date_field": "posting_date",
 		"search_fields": ["name", "supplier", "supplier_name", "bill_no"],
 		"columns": ["supplier_name", "status", "posting_date", "grand_total", "name"],
+	},
+	# The sales side of an invoice. Shown here because a POS shift consolidates its
+	# bills into one of these per customer, and the money is collected against it -
+	# a POS Invoice itself stops at "Consolidated" and never settles. Read only, like
+	# the POS Invoice it comes from: ERPNext blocks edits to a consolidated invoice,
+	# and the only thing wanted here is to see what is owed and raise the Payment.
+	"sales-invoice": {
+		"doctype": "Sales Invoice",
+		"title": "Sales Invoice",
+		"date_field": "posting_date",
+		"search_fields": ["name", "customer", "customer_name", "po_no"],
+		"columns": ["name", "posting_date", "customer", "grand_total",
+			"outstanding_amount", "status"],
 	},
 	"payment-entry": {
 		"doctype": "Payment Entry",
@@ -120,7 +133,9 @@ DOCTYPES = {
 		"title": "Attendance Log",
 		"date_field": "date_al",
 		"search_fields": ["name", "name_of_person_al", "centre__location_al"],
-		"columns": ["name", "date_al", "name_of_person_al", "centre__location_al", "log_in_al", "log_out_al", "working_hours_al", "login_status_al"],
+		# no id column and no Login Status: the row is opened by a tap, and a log-out
+		# time already says whether somebody is still in
+		"columns": ["date_al", "name_of_person_al", "centre__location_al", "log_in_al", "log_out_al", "working_hours_al"],
 	},
 	"shift-details": {
 		"doctype": "Shift Details",
@@ -399,6 +414,10 @@ CREATE_TARGETS = {
 	"Purchase Invoice": [
 		# ERPNext builds this one through get_payment_entry rather than a plain mapper,
 		# so it is flagged for the dedicated builder below
+		{"label": "Payment", "kind": "payment-entry", "builder": "payment_entry"},
+	],
+	# same builder, same reason - get_payment_entry handles both sides
+	"Sales Invoice": [
 		{"label": "Payment", "kind": "payment-entry", "builder": "payment_entry"},
 	],
 }
@@ -1012,10 +1031,34 @@ LEAVE_SPLIT = {
 }
 
 
+def _many(value):
+	"""One name or several: a multi-select filter hands its picks over as a JSON list."""
+	if not value:
+		return []
+	try:
+		picked = json.loads(value) if isinstance(value, str) else value
+	except ValueError:
+		picked = value
+	if not isinstance(picked, (list, tuple)):
+		picked = [picked]
+	return [str(item) for item in picked if item]
+
+
+def _in_clause(column, picks, values, prefix):
+	"""column IN (...) with one bound value per pick, so nothing is pasted into the SQL."""
+	holders = []
+	for index, pick in enumerate(picks):
+		key = "%s_%d" % (prefix, index)
+		holders.append("%%(%s)s" % key)
+		values[key] = pick
+	return "%s IN (%s)" % (column, ", ".join(holders))
+
+
 def _attendance_rows(from_date, to_date, location=None, worker=None, leave_type=None):
 	filters = {"date_al": ["between", [getdate(from_date), getdate(to_date)]], "docstatus": ["<", 2]}
-	if location:
-		filters["centre__location_al"] = location
+	places = _many(location)
+	if places:
+		filters["centre__location_al"] = places[0] if len(places) == 1 else ["in", places]
 	if worker:
 		# a Link control showing a title can hand back that title instead of the id, so a
 		# readable name is resolved rather than quietly matching nothing
@@ -1059,6 +1102,7 @@ def _attendance_rows(from_date, to_date, location=None, worker=None, leave_type=
 		rate = flt(info.get("rate"))
 		rows.append({
 			"date": _user_date(log.get("date_al")),
+			"_on": log.get("date_al"),
 			"worker": worker_id,
 			"worker_name": info.get("label") or worker_id or "Unknown",
 			"location": log.get("centre__location_al") or "Unknown",
@@ -1069,7 +1113,11 @@ def _attendance_rows(from_date, to_date, location=None, worker=None, leave_type=
 			"amount": flt(present * rate),
 		})
 
-	rows.sort(key=lambda row: (row["date"], row["location"], row["worker_name"]))
+	# the printed date is dd/mm/yyyy, and sorting that text puts 01/12 above 21/11,
+	# which is how December came out on top of November. Sort on the real date.
+	rows.sort(key=lambda row: (row["_on"], row["location"], row["worker_name"]))
+	for row in rows:
+		row.pop("_on", None)
 	return rows
 
 
@@ -1082,16 +1130,25 @@ def _attendance_payload(from_date, to_date, location=None, worker=None, leave_ty
 		daily[row["date"]] = flt(daily.get(row["date"], 0)) + row["present"]
 		by_location[row["location"]] = flt(by_location.get(row["location"], 0)) + row["present"]
 
+	workers = len({row["worker_name"] for row in rows})
+	present = flt(sum(row["present"] for row in rows))
+	# both halves of the sentence the card prints: days attended, out of days available
+	period_days = (getdate(to_date) - getdate(from_date)).days + 1
+
 	return {
 		"rows": shown,
 		"columns": [{"key": key, "label": _(label), "align": align} for key, label, align in ATTENDANCE_COLUMNS],
 		"summary": {
-			"total_workers": len({row["worker_name"] for row in rows}),
-			"total_present": flt(sum(row["present"] for row in rows)),
+			"total_workers": workers,
+			"total_present": present,
 			"total_absent": flt(sum(row["absent"] for row in rows)),
 			"total_amount": flt(sum(row["amount"] for row in rows)),
+			"period_days": period_days,
+			"avg_present": flt(present / workers, 1) if workers else 0.0,
 		},
-		"daily_trend": dict(sorted(daily.items())),
+		# rows arrive oldest first, so the dict already is; sorting the printed dates
+		# here would scramble the line wherever a month changes
+		"daily_trend": daily,
 		"location_wise": dict(sorted(by_location.items())),
 		"currency": frappe.db.get_value("Company", frappe.defaults.get_global_default("company"), "default_currency") or "INR",
 	}
@@ -1113,7 +1170,7 @@ def _attendance_totals(rows):
 
 def _attendance_filter_pairs(location, worker, leave_type, view):
 	return [
-		(_("Centre / Location"), location),
+		(_("Centre / Location"), ", ".join(_many(location))),
 		(_("Worker"), worker),
 		(_("Leave Type"), leave_type),
 		(_("View"), _("Absentees") if view == "absent" else _("Employees Attendance")),
@@ -1430,9 +1487,9 @@ def _production_payload(from_date, to_date, location=None, items=None):
 	conditions = ["hl.docstatus < 2", "hl.date_hl BETWEEN %(from_date)s AND %(to_date)s"]
 	values = {"from_date": getdate(from_date), "to_date": getdate(to_date)}
 
-	if location:
-		conditions.append("hl.centre__location_hl = %(location)s")
-		values["location"] = location
+	places = _many(location)
+	if places:
+		conditions.append(_in_clause("hl.centre__location_hl", places, values, "place"))
 
 	# the picker sends item codes, but a name typed by hand should work too
 	chosen = [name.strip() for name in (items or "").split(",") if name.strip()]
@@ -1518,7 +1575,7 @@ def production_report(from_date, to_date, location=None, items=None):
 
 def _production_filter_pairs(location, items):
 	chosen = ", ".join(name.strip() for name in (items or "").split(",") if name.strip())
-	return [(_("Location"), location), (_("Item"), chosen)]
+	return [(_("Location"), ", ".join(_many(location))), (_("Item"), chosen)]
 
 
 @frappe.whitelist()
@@ -2995,7 +3052,7 @@ def make_create_target(kind, name, label):
 	source.check_permission("read")
 
 	if target.get("builder") == "payment_entry":
-		return {"kind": target["kind"], "document": make_payment_entry(name)}
+		return {"kind": target["kind"], "document": make_payment_entry(name, config["doctype"])}
 	if target.get("kind"):
 		return {"kind": target["kind"], "document": make_mapped_document(kind, name, target["kind"])}
 	return {"doctype": target["doctype"], "document": frappe.get_attr(target["method"])(name).as_dict()}
@@ -3026,9 +3083,629 @@ def make_mapped_document(source_kind, source_name, target_kind, args=None):
 
 
 @frappe.whitelist()
-def make_payment_entry(purchase_invoice):
-	doc = frappe.get_doc("Purchase Invoice", purchase_invoice)
+def make_payment_entry(purchase_invoice, doctype="Purchase Invoice"):
+	"""Build the Payment Entry for an invoice. The first argument keeps its old name so
+	any existing caller still works; `doctype` is what lets a Sales Invoice use it too."""
+	if doctype not in ("Purchase Invoice", "Sales Invoice"):
+		frappe.throw(_("This document conversion is not available."), frappe.ValidationError)
+	doc = frappe.get_doc(doctype, purchase_invoice)
 	doc.check_permission("read")
 	return frappe.get_attr("erpnext.accounts.doctype.payment_entry.payment_entry.get_payment_entry")(
-		"Purchase Invoice", purchase_invoice
+		doctype, purchase_invoice
 	).as_dict()
+
+
+# ---------------------------------------------------------------------------
+# Stock Consumption
+#
+# What was used up over the period, and what is still on the shelf at the end of it.
+# Both are read from the Stock Ledger Entry, the one place that records every
+# movement whatever posted it - a crop log, a purchase receipt, a stock entry.
+#
+# The desk page this stands in for pulled 5,000 ledger rows down to the browser and
+# added them up there. This site is at 4,648 live rows, so it was a few months from
+# dropping movements without saying so and showing balances that were simply short.
+# Adding up in SQL has no such ceiling.
+#
+# A balance is a running total, so every row up to the end of the period counts
+# towards it; only movements inside the period count as consumed.
+# ---------------------------------------------------------------------------
+STOCK_CONSUMPTION_COLUMNS = [
+	{"key": "item", "label": "Item", "align": "left"},
+	{"key": "item_group", "label": "Item Group", "align": "left"},
+	{"key": "uom", "label": "UOM", "align": "left"},
+	{"key": "opening", "label": "Opening", "align": "right"},
+	{"key": "received", "label": "In", "align": "right"},
+	{"key": "consumed", "label": "Consumed", "align": "right"},
+	{"key": "balance", "label": "Closing Qty", "align": "right"},
+	{"key": "amount", "label": "Balance Amount (Rs.)", "align": "right"},
+]
+
+
+def _consumption_groups(item_group):
+	"""One group or several: the filter sends both as text."""
+	if not item_group:
+		return []
+	try:
+		groups = json.loads(item_group) if isinstance(item_group, str) else item_group
+	except ValueError:
+		groups = item_group
+	if not isinstance(groups, (list, tuple)):
+		groups = [item_group]
+	return [str(group) for group in groups if group]
+
+
+def _stock_consumption_payload(from_date, to_date, item_group=None, item=None, warehouse=None):
+	conditions = ["sle.is_cancelled = 0", "sle.posting_date <= %(to_date)s"]
+	values = {"from_date": from_date, "to_date": to_date}
+	groups = _consumption_groups(item_group)
+	if groups:
+		conditions.append("i.item_group IN %(item_groups)s")
+		values["item_groups"] = groups
+	if item:
+		conditions.append("sle.item_code = %(item)s")
+		values["item"] = item
+	if warehouse:
+		conditions.append("sle.warehouse = %(warehouse)s")
+		values["warehouse"] = warehouse
+	where = "WHERE " + " AND ".join(conditions)
+
+	rows = frappe.db.sql(
+		f"""SELECT
+				COALESCE(NULLIF(i.item_name, ''), sle.item_code) AS item,
+				i.item_group AS item_group,
+				i.stock_uom AS uom,
+				SUM(CASE WHEN sle.posting_date < %(from_date)s
+					THEN sle.actual_qty ELSE 0 END) AS opening,
+				SUM(CASE WHEN sle.posting_date >= %(from_date)s AND sle.actual_qty > 0
+					THEN sle.actual_qty ELSE 0 END) AS received,
+				SUM(CASE WHEN sle.posting_date >= %(from_date)s AND sle.actual_qty < 0
+					THEN -sle.actual_qty ELSE 0 END) AS consumed,
+				SUM(sle.actual_qty) AS balance,
+				SUM(IFNULL(sle.stock_value_difference, 0)) AS amount
+			FROM `tabStock Ledger Entry` sle
+			JOIN `tabItem` i ON i.name = sle.item_code
+			{where}
+			GROUP BY sle.item_code, i.item_name, i.item_group, i.stock_uom
+			HAVING consumed <> 0 OR received <> 0 OR ROUND(balance, 6) <> 0
+			ORDER BY consumed DESC, item ASC""",
+		values,
+		as_dict=True,
+	)
+
+	# the chart reads consumption by day, grouped the way the filter groups it
+	graph = frappe.db.sql(
+		f"""SELECT sle.posting_date AS date, i.item_group AS item,
+				SUM(-sle.actual_qty) AS value
+			FROM `tabStock Ledger Entry` sle
+			JOIN `tabItem` i ON i.name = sle.item_code
+			{where} AND sle.posting_date >= %(from_date)s AND sle.actual_qty < 0
+			GROUP BY sle.posting_date, i.item_group
+			ORDER BY sle.posting_date ASC""",
+		values,
+		as_dict=True,
+	)
+	for row in graph:
+		row["date"] = str(row["date"] or "")
+		row["value"] = flt(row["value"], 3)
+
+	for row in rows:
+		row["opening"] = flt(row["opening"], 3)
+		row["received"] = flt(row["received"], 3)
+		row["consumed"] = flt(row["consumed"], 3)
+		row["balance"] = flt(row["balance"], 3)
+		row["amount"] = flt(row["amount"], 2)
+
+	return {
+		"rows": rows,
+		"graph": graph,
+		"columns": [{**column, "label": _(column["label"])} for column in STOCK_CONSUMPTION_COLUMNS],
+		"caption": _("Warehouse: {0}").format(warehouse) if warehouse else _("All warehouses"),
+		"summary": {
+			"total_consumed": flt(sum(flt(row["consumed"]) for row in rows), 3),
+			"total_amount": flt(sum(flt(row["amount"]) for row in rows), 2),
+			"total_records": len(rows),
+		},
+	}
+
+
+@frappe.whitelist()
+def stock_consumption_report(from_date, to_date, item_group=None, item=None, warehouse=None):
+	return _stock_consumption_payload(from_date, to_date, item_group, item, warehouse)
+
+
+@frappe.whitelist()
+def stock_consumption_report_xlsx(from_date, to_date, item_group=None, item=None, warehouse=None):
+	data = _stock_consumption_payload(from_date, to_date, item_group, item, warehouse)
+	summary = data["summary"]
+	_report_xlsx(
+		_("Stock Consumption Report"),
+		_fuel_period(from_date, to_date),
+		data["columns"],
+		data["rows"],
+		totals=["", "", _("Total"), "", "", summary["total_consumed"], "", summary["total_amount"]],
+		filters=[(_("Item Group"), ", ".join(_consumption_groups(item_group))),
+			(_("Item"), item), (_("Warehouse"), warehouse)],
+	)
+
+
+@frappe.whitelist()
+def stock_consumption_report_pdf(from_date, to_date, item_group=None, item=None, warehouse=None):
+	data = _stock_consumption_payload(from_date, to_date, item_group, item, warehouse)
+	summary = data["summary"]
+	_report_pdf(
+		_("Stock Consumption Report"),
+		_fuel_period(from_date, to_date),
+		data["columns"],
+		data["rows"],
+		footer=_("Total Consumed: {0} &nbsp;&nbsp; Balance Amount: {1} &nbsp;&nbsp; Items: {2}").format(
+			summary["total_consumed"], summary["total_amount"], summary["total_records"]
+		),
+		filters=[(_("Item Group"), ", ".join(_consumption_groups(item_group))),
+			(_("Item"), item), (_("Warehouse"), warehouse)],
+	)
+
+
+# ---------------------------------------------------------------------------
+# Labour Shift Details
+#
+# A shift records a day and a centre; who worked, on which field, at what task and
+# from what time lives in its Assignment Task rows. The list can only show shifts,
+# so the work itself has to be opened one shift at a time - 886 shifts hold 6,307
+# assignment rows. This report puts one line per assignment instead.
+#
+# Only a start time is kept. "Time" is when the task began; there is no end time on
+# the form, so no hours can be worked out from this and none are shown.
+# ---------------------------------------------------------------------------
+LABOUR_SHIFT_COLUMNS = [
+	{"key": "date", "label": "Date", "align": "left"},
+	{"key": "centre", "label": "Centre / Location", "align": "left"},
+	{"key": "person", "label": "Labour Name", "align": "left"},
+	{"key": "field", "label": "Name of Field", "align": "left"},
+	{"key": "task", "label": "Task", "align": "left"},
+	{"key": "start_time", "label": "Time", "align": "left"},
+	{"key": "shift", "label": "Shift", "align": "left"},
+]
+
+
+def _shift_line_doctype():
+	"""Read the rows' own doctype off the form, so renaming it does not break this."""
+	field = frappe.get_meta("Shift Details").get_field("assignment_task")
+	return (field.options if field else None) or "Labour Attendance Line"
+
+
+def _clock(value):
+	"""A Time field comes back as a timedelta; print it the way the form shows it."""
+	if not value:
+		return ""
+	if hasattr(value, "total_seconds"):
+		seconds = int(value.total_seconds())
+		return "%02d:%02d" % (seconds // 3600, (seconds % 3600) // 60)
+	return str(value).split(".")[0]
+
+
+def _labour_shift_payload(from_date, to_date, centre=None, person=None, task=None, field=None):
+	conditions = ["s.docstatus < 2", "s.date_sd BETWEEN %(from_date)s AND %(to_date)s"]
+	values = {"from_date": from_date, "to_date": to_date}
+	places = _many(centre)
+	if places:
+		conditions.append(_in_clause("s.centre__location_sd", places, values, "centre"))
+	if person:
+		conditions.append("a.name_of_person_lal = %(person)s")
+		values["person"] = person
+	if task:
+		conditions.append("a.task_name_lal = %(task)s")
+		values["task"] = task
+	if field:
+		conditions.append("a.name_of_field_lal = %(field)s")
+		values["field"] = field
+	where = " AND ".join(conditions)
+	line = _shift_line_doctype()
+
+	rows = frappe.db.sql(
+		f"""SELECT s.date_sd AS date, s.centre__location_sd AS centre,
+				a.name_of_person_lal AS person,
+				COALESCE(NULLIF(f.name_of_field, ''), a.name_of_field_lal) AS field,
+				-- carried for the count only: two centres can both have a field called B3,
+				-- and counting the printed name would read them as one
+				a.name_of_field_lal AS field_id,
+				a.task_name_lal AS task, a.start_time_lal AS start_time,
+				s.name AS shift
+			FROM `tab{line}` a
+			JOIN `tabShift Details` s ON s.name = a.parent
+			LEFT JOIN `tabField Details` f ON f.name = a.name_of_field_lal
+			WHERE a.parenttype = 'Shift Details' AND {where}
+			ORDER BY s.date_sd ASC, a.start_time_lal ASC, a.name_of_person_lal ASC""",
+		values,
+		as_dict=True,
+	)
+
+	for row in rows:
+		row["date"] = _user_date(row["date"])
+		row["start_time"] = _clock(row["start_time"])
+		for key in ("centre", "person", "field", "task", "shift"):
+			row[key] = row[key] or ""
+
+	# counted over the whole result, not the page on screen, so the line above the table
+	# says how much work the filters actually cover
+	people = len({row["person"] for row in rows if row["person"]})
+	fields = len({row["field_id"] for row in rows if row["field_id"]})
+	shifts = len({row["shift"] for row in rows if row["shift"]})
+
+	return {
+		"rows": rows,
+		"graph": [],
+		"columns": [{**column, "label": _(column["label"])} for column in LABOUR_SHIFT_COLUMNS],
+		"caption": _("{0} assignments · {1} labour · {2} fields · {3} shifts").format(
+			len(rows), people, fields, shifts
+		),
+		"summary": {
+			"total_records": len(rows),
+			"total_people": people,
+			"total_fields": fields,
+			"total_shifts": shifts,
+		},
+	}
+
+
+def _labour_shift_filters(centre, person, task, field):
+	return [(_("Centre / Location"), ", ".join(_many(centre))), (_("Labour Name"), person),
+		(_("Task"), task), (_("Name of Field"), field)]
+
+
+@frappe.whitelist()
+def labour_shift_report(from_date, to_date, centre=None, person=None, task=None, field=None):
+	return _labour_shift_payload(from_date, to_date, centre, person, task, field)
+
+
+@frappe.whitelist()
+def labour_shift_report_xlsx(from_date, to_date, centre=None, person=None, task=None, field=None):
+	data = _labour_shift_payload(from_date, to_date, centre, person, task, field)
+	_report_xlsx(
+		_("Labour Shift Details"),
+		_fuel_period(from_date, to_date),
+		data["columns"],
+		data["rows"],
+		filters=_labour_shift_filters(centre, person, task, field),
+	)
+
+
+@frappe.whitelist()
+def labour_shift_report_pdf(from_date, to_date, centre=None, person=None, task=None, field=None):
+	data = _labour_shift_payload(from_date, to_date, centre, person, task, field)
+	summary = data["summary"]
+	_report_pdf(
+		_("Labour Shift Details"),
+		_fuel_period(from_date, to_date),
+		data["columns"],
+		data["rows"],
+		footer=_("Assignments: {0} &nbsp;&nbsp; Labour: {1} &nbsp;&nbsp; Fields: {2} &nbsp;&nbsp; Shifts: {3}").format(
+			summary["total_records"], summary["total_people"], summary["total_fields"], summary["total_shifts"]
+		),
+		filters=_labour_shift_filters(centre, person, task, field),
+	)
+
+
+# ---------------------------------------------------------------------------
+# Field Accounting - the eight expense heads of the hierarchy document, each one
+# read off a document that already exists. Nothing is typed in twice: purchases
+# come from Purchase Receipts (an order is a promise, a receipt is the cost),
+# sales from POS, labour from Attendance, produce from Harvest Logs.
+# ---------------------------------------------------------------------------
+
+# Which item groups feed which head. A group named here that nobody buys simply
+# contributes nothing; one that exists but is listed nowhere lands in Other, so
+# no spend can go missing from the total.
+EXPENSE_HEADS = [
+	("Labour Expenses", "Labour Attendance",
+		"Daily Wages, Supervisor, Tractor Operator, Contract Labour, Overtime", []),
+	("Raw Material Expenses", "Purchase Receipt",
+		"Fertilizers, Seeds, Plants, Pesticides, Fungicides, Soil Conditioners", [
+		"Seeds & Planting Material", "Fertilizers", "fartilizers", "Fertilizers for Sale",
+		"Insecticides", "Fungicides", "Herbicides", "Herbicides (Weedicides)",
+		"Bio-stimulant / Growth Promoter", "Micronutrient / Plant Nutrient",
+		"Plant Growth Regulators (PGR)", "Bio Inputs", "Agri Inputs", "Harmone",
+		"Antibiotics", "Raw Material"]),
+	("Fuel Expenses", "Fuel for Stock",
+		"Diesel, Petrol, Machinery Fuel, Generator Fuel", []),
+	("Irrigation Expenses", "Purchase Receipt",
+		"Electricity, Water Charges, Drip, Pipes, Pumps, Repairs",
+		["Irrigation / Farm Accessories"]),
+	("Machinery & Equipment", "Purchase Receipt",
+		"Tractor Rental, Equipment Repairs, Maintenance, Spare Parts",
+		["Tools & Implements", "Mechanical Controler", "Sub Assemblies"]),
+	("Transportation", "Not recorded yet",
+		"Loading, Unloading, Freight, Transport of Produce and Materials", []),
+	("Repairs & Maintenance", "Purchase Receipt",
+		"Borewell, Fencing, Buildings, Electrical, Plumbing, General", []),
+	("Other Expenses", "Purchase Receipt",
+		"Administrative, Miscellaneous Purchases, Other Field Costs", []),
+]
+
+FIELD_ACCOUNTING_COLUMNS = [
+	{"key": "head", "label": "Expense Head", "align": "left"},
+	{"key": "source", "label": "Read From", "align": "left"},
+	{"key": "detail", "label": "Covers", "align": "left"},
+	{"key": "amount", "label": "Amount", "align": "right"},
+]
+
+FIELD_WISE_COLUMNS = [
+	{"key": "centre", "label": "Field / Centre", "align": "left"},
+	{"key": "present", "label": "Present Days", "align": "right"},
+	{"key": "labour", "label": "Labour Cost", "align": "right"},
+	{"key": "harvest", "label": "Harvest Qty", "align": "right"},
+]
+
+
+def _purchase_by_group(from_date, to_date):
+	"""What was actually received in the window, by item group."""
+	rows = frappe.db.sql(
+		"""SELECT it.item_group AS grp, SUM(pri.amount) AS amount
+			FROM `tabPurchase Receipt Item` pri
+			JOIN `tabPurchase Receipt` pr ON pr.name = pri.parent
+			JOIN `tabItem` it ON it.name = pri.item_code
+			WHERE pr.docstatus = 1 AND pr.posting_date BETWEEN %(from_date)s AND %(to_date)s
+			GROUP BY it.item_group""",
+		{"from_date": getdate(from_date), "to_date": getdate(to_date)},
+		as_dict=True,
+	)
+	return {row.grp: flt(row.amount) for row in rows if row.grp}
+
+
+def _field_accounting_payload(from_date, to_date, centre=None):
+	places = _many(centre)
+	attendance = _attendance_rows(from_date, to_date, json.dumps(places) if places else None)
+	by_group = _purchase_by_group(from_date, to_date)
+
+	labour_total = flt(sum(row["amount"] for row in attendance))
+	fuel = flt(frappe.db.sql(
+		"""SELECT IFNULL(SUM(amountffs), 0) FROM `tabFuel for Stock`
+			WHERE docstatus < 2 AND date_ffs BETWEEN %(from_date)s AND %(to_date)s""",
+		{"from_date": getdate(from_date), "to_date": getdate(to_date)},
+	)[0][0])
+
+	claimed, heads = set(), []
+	for name, source, subs, groups in EXPENSE_HEADS:
+		if name == "Fuel Expenses":
+			amount, detail = fuel, _("Diesel bought into stock")
+		elif name == "Labour Expenses":
+			amount, detail = labour_total, _("Attendance \u00d7 daily wage rate")
+		else:
+			amount = flt(sum(by_group.get(group, 0) for group in groups))
+			claimed.update(groups)
+			detail = ", ".join(groups[:3]) + (", ..." if len(groups) > 3 else "")
+		heads.append({"head": name, "source": source, "subs": subs,
+			"detail": detail or _("Not classified yet"), "amount": amount})
+
+	# whatever was bought but belongs to no head above, so the heads add up to the total
+	leftover = flt(sum(value for group, value in by_group.items() if group not in claimed))
+	for head in heads:
+		if head["head"] == "Other Expenses":
+			head["amount"] = leftover
+			head["detail"] = _("Everything not covered above")
+
+	sold = frappe.db.sql(
+		"""SELECT pii.item_code AS code,
+			MAX(COALESCE(NULLIF(pii.item_name, ''), pii.item_code)) AS item,
+			IFNULL(SUM(pii.qty), 0) AS qty,
+			MAX(pii.uom) AS uom,
+			IFNULL(SUM(pii.amount), 0) AS amount
+			FROM `tabPOS Invoice Item` pii
+			INNER JOIN `tabPOS Invoice` pi ON pi.name = pii.parent
+			WHERE pi.docstatus = 1
+			AND pi.posting_date BETWEEN %(from_date)s AND %(to_date)s
+			GROUP BY pii.item_code
+			ORDER BY amount DESC""",
+		{"from_date": getdate(from_date), "to_date": getdate(to_date)},
+		as_dict=True,
+	)
+	sold_rows = [{
+		"item": row.item, "qty": flt(row.qty, 2),
+		"uom": row.uom or "", "amount": flt(row.amount, 2),
+	} for row in sold]
+
+
+	bills = frappe.db.sql(
+		"""SELECT status, IFNULL(SUM(grand_total), 0) AS amount
+			FROM `tabPurchase Invoice`
+			WHERE docstatus = 1 AND posting_date BETWEEN %(from_date)s AND %(to_date)s
+			GROUP BY status""",
+		{"from_date": getdate(from_date), "to_date": getdate(to_date)},
+		as_dict=True,
+	)
+	payments = {"paid": 0.0, "partly": 0.0, "pending": 0.0}
+	for row in bills:
+		bucket = "paid" if row.status == "Paid" else (
+			"partly" if row.status in ("Partly Paid", "Partly Paid and Discounted") else "pending")
+		payments[bucket] += flt(row.amount)
+
+	sales = frappe.db.sql(
+		"""SELECT COUNT(*) AS bills, IFNULL(SUM(grand_total), 0) AS amount
+			FROM `tabPOS Invoice`
+			WHERE docstatus = 1 AND posting_date BETWEEN %(from_date)s AND %(to_date)s""",
+		{"from_date": getdate(from_date), "to_date": getdate(to_date)},
+		as_dict=True,
+	)[0]
+
+	# labour and harvest are the only two that know which field they belong to
+	per_centre = {}
+	for row in attendance:
+		seat = per_centre.setdefault(row["location"], {"centre": row["location"],
+			"present": 0.0, "labour": 0.0, "harvest": 0.0})
+		seat["present"] += flt(row["present"])
+		seat["labour"] += flt(row["amount"])
+
+	harvest_where = ["hl.docstatus < 2", "hl.date_hl BETWEEN %(from_date)s AND %(to_date)s"]
+	values = {"from_date": getdate(from_date), "to_date": getdate(to_date)}
+	if places:
+		harvest_where.append(_in_clause("hl.centre__location_hl", places, values, "place"))
+	for row in frappe.db.sql(
+		"""SELECT hl.centre__location_hl AS centre, SUM(IFNULL(ht.usable_quantity_ht, 0)) AS qty
+			FROM `tabHarvest Log` hl
+			INNER JOIN `tabHarvest Table` ht ON ht.parent = hl.name
+			WHERE """ + " AND ".join(harvest_where) + """
+			GROUP BY hl.centre__location_hl""", values, as_dict=True):
+		if not row.centre:
+			continue
+		seat = per_centre.setdefault(row.centre, {"centre": row.centre,
+			"present": 0.0, "labour": 0.0, "harvest": 0.0})
+		seat["harvest"] = flt(row.qty)
+
+	fields = sorted(per_centre.values(), key=lambda seat: -seat["labour"])
+
+	head_of_group = {}
+	for head_name, _source, _subs, head_groups in EXPENSE_HEADS:
+		for group in head_groups:
+			head_of_group[group] = head_name
+
+	purchase_lines = frappe.db.sql(
+		"""SELECT it.item_group AS grp,
+			MAX(COALESCE(NULLIF(pri.item_name, ''), pri.item_code)) AS item,
+			IFNULL(SUM(pri.qty), 0) AS qty,
+			MAX(pri.uom) AS uom,
+			IFNULL(SUM(pri.amount), 0) AS amount
+			FROM `tabPurchase Receipt Item` pri
+			INNER JOIN `tabPurchase Receipt` pr ON pr.name = pri.parent
+			LEFT JOIN `tabItem` it ON it.name = pri.item_code
+			WHERE pr.docstatus = 1
+			AND pr.posting_date BETWEEN %(from_date)s AND %(to_date)s
+			GROUP BY pri.item_code
+			ORDER BY amount DESC""",
+		{"from_date": getdate(from_date), "to_date": getdate(to_date)},
+		as_dict=True,
+	)
+	ITEM_COLUMNS = [
+		{"key": "item", "label": _("Item"), "type": "text"},
+		{"key": "qty", "label": _("Quantity"), "type": "qty"},
+		{"key": "amount", "label": _("Amount"), "type": "money"},
+	]
+	bought = {}
+	for line in purchase_lines:
+		owner = head_of_group.get(line.grp, "Other Expenses")
+		bought.setdefault(owner, []).append({
+			"item": line.item, "qty": flt(line.qty, 2),
+			"uom": line.uom or "", "amount": flt(line.amount, 2),
+		})
+
+	fuel_lines = frappe.db.sql(
+		"""SELECT date_ffs AS on_date, vendor_name AS vendor,
+			IFNULL(quantity_ffs, 0) AS qty, IFNULL(amountffs, 0) AS amount
+			FROM `tabFuel for Stock`
+			WHERE docstatus < 2 AND date_ffs BETWEEN %(from_date)s AND %(to_date)s
+			ORDER BY date_ffs DESC""",
+		{"from_date": getdate(from_date), "to_date": getdate(to_date)},
+		as_dict=True,
+	)
+
+	details = {
+		"Labour Expenses": {
+			"columns": [
+				{"key": "centre", "label": _("Field / Centre"), "type": "text"},
+				{"key": "present", "label": _("Present Days"), "type": "qty"},
+				{"key": "labour", "label": _("Labour Cost"), "type": "money"},
+			],
+			"rows": fields,
+		},
+		"Fuel Expenses": {
+			"columns": [
+				{"key": "on_date", "label": _("Date"), "type": "date"},
+				{"key": "vendor", "label": _("Vendor"), "type": "text"},
+				{"key": "qty", "label": _("Litres"), "type": "qty"},
+				{"key": "amount", "label": _("Amount"), "type": "money"},
+			],
+			"rows": [{
+				"on_date": _user_date(line.on_date), "vendor": line.vendor or "",
+				"qty": flt(line.qty, 2), "amount": flt(line.amount, 2),
+			} for line in fuel_lines],
+		},
+		"Sales": {"columns": ITEM_COLUMNS, "rows": sold_rows},
+	}
+	for head_name, rows_for_head in bought.items():
+		details[head_name] = {"columns": ITEM_COLUMNS, "rows": rows_for_head}
+	expenses = flt(sum(head["amount"] for head in heads))
+	income = flt(sales.amount)
+
+	return {
+		"rows": heads,
+		"columns": [dict(column, label=_(column["label"])) for column in FIELD_ACCOUNTING_COLUMNS],
+		"fields": fields,
+		"sold": sold_rows,
+		"details": details,
+		"field_columns": [dict(column, label=_(column["label"])) for column in FIELD_WISE_COLUMNS],
+		"summary": {
+			"total_expenses": expenses,
+			"total_income": income,
+			"net": flt(income - expenses),
+			"labour": labour_total,
+			"bills": cint(sales.bills),
+			"paid": payments["paid"],
+			"partly": payments["partly"],
+			"pending": payments["pending"],
+			"present_days": flt(sum(flt(row["present"]) for row in fields), 1),
+		"items_sold": len(sold_rows),
+		"average_bill": flt(income / cint(sales.bills), 2) if cint(sales.bills) else 0.0,
+		},
+		"caption": _("{0} to {1} \u00b7 {2} bills \u00b7 {3} fields carry a centre").format(
+			_user_date(from_date), _user_date(to_date), cint(sales.bills), len(fields)),
+		"currency": frappe.db.get_value(
+			"Company", frappe.defaults.get_global_default("company"), "default_currency") or "INR",
+	}
+
+
+@frappe.whitelist()
+def field_accounting_report(from_date, to_date, centre=None):
+	return _field_accounting_payload(from_date, to_date, centre)
+
+
+def _field_accounting_filters(centre):
+	return [(_("Field / Centre"), ", ".join(_many(centre)))]
+
+
+@frappe.whitelist()
+def field_accounting_xlsx(from_date, to_date, centre=None):
+	data = _field_accounting_payload(from_date, to_date, centre)
+	_report_xlsx(
+		_("Field Accounting"),
+		_fuel_period(from_date, to_date),
+		data["columns"],
+		data["rows"],
+		totals=[("amount", data["summary"]["total_expenses"])],
+		filters=_field_accounting_filters(centre),
+	)
+
+
+@frappe.whitelist()
+def field_accounting_pdf(from_date, to_date, centre=None):
+	data = _field_accounting_payload(from_date, to_date, centre)
+	summary = data["summary"]
+	_report_pdf(
+		_("Field Accounting"),
+		_fuel_period(from_date, to_date),
+		data["columns"],
+		data["rows"],
+		footer=_("Expenses: {0} &nbsp;&nbsp; Income: {1} &nbsp;&nbsp; Net: {2}").format(
+			fmt_money(summary["total_expenses"], currency=data["currency"]),
+			fmt_money(summary["total_income"], currency=data["currency"]),
+			fmt_money(summary["net"], currency=data["currency"])),
+		filters=_field_accounting_filters(centre),
+	)
+
+
+@frappe.whitelist()
+def portal_fiscal_years():
+	"""The years the portal's own picker offers.
+
+	Read without the Fiscal Year doctype's own permission. Most people here hold
+	Agriventure User and the purchase roles, and none of those grant read on Fiscal
+	Year - it belongs to the accounts roles. So the dashboard opened with a permission
+	dialog over an empty page for anyone outside accounts, over a name and two dates
+	the portal already prints in its own corner. Still behind login, and still read-only.
+	"""
+	return frappe.get_all(
+		"Fiscal Year",
+		filters={"disabled": 0},
+		fields=["name", "year_start_date", "year_end_date"],
+		order_by="year_start_date desc",
+		limit_page_length=20,
+		ignore_permissions=True,
+	)

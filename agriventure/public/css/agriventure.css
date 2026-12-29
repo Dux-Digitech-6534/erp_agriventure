@@ -1471,3 +1471,771 @@ body.ag-portal-active .modal .control-label{
 	font-size:13px;font-weight:600;color:#4c566d;
 }
 .ag-face-auto input{width:16px;height:16px;margin:0}
+
+/* voverpay06g - money taken over the bill on a card or a handset. Loud, because the cash
+   tally will be short by exactly this much if nobody reads it. */
+.ag-pos-payment-warn{
+	border:1px solid #f0c0a8;background:#fdf3ec;color:#8a4b22;
+	border-radius:10px;padding:10px 12px;font-size:11.5px;line-height:1.5;margin-top:2px;
+}
+
+/* vthree06h - Frappe's "Open Link" arrow opens the record in the desk, which throws
+   anyone using this workspace out of it. The dialogs live on <body>, outside
+   .agriventure-app, so the portal's own body class is what scopes this. */
+body.ag-portal-active .link-btn,
+body.ag-portal-active .modal .link-btn{ display:none !important; }
+
+/* vwh1130 - which warehouse (or all of them) the table below belongs to. A
+   filtered report otherwise reads exactly like the whole company's, and the
+   two get quoted in meetings as if they were the same number. */
+.ag-rep-caption{
+	margin:0 0 9px;padding:7px 12px;border-radius:9px;
+	background:var(--ag-primary-soft,#eef0ff);color:var(--ag-primary,#5b45e8);
+	font-size:11px;font-weight:700;display:inline-block;
+}
+
+/* Table/Graph say how the report is drawn; the cuts beside them say what of.
+   The rule keeps the two groups from reading as one row of five buttons. */
+.agriventure-app .ag-rep-mode-divider {
+	width: 1px;
+	align-self: stretch;
+	margin: 2px 4px;
+	background: var(--ag-border, #e2e8f0);
+}
+
+/* The cross that unsets a link box. It sits over the box rather than beside it, so
+   no filter changes width when a value is picked, and it is only there to be
+   clicked when there is something to clear. */
+.agriventure-app .ag-combo-has-clear { position: relative; }
+.agriventure-app .ag-combo-clear {
+	display: none;
+	position: absolute;
+	right: 6px;
+	top: 50%;
+	transform: translateY(-50%);
+	width: 20px;
+	height: 20px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background: transparent;
+	color: var(--ag-muted, #7c8698);
+	font-size: 16px;
+	line-height: 1;
+	cursor: pointer;
+	z-index: 3;
+}
+.agriventure-app .ag-combo-clear.ag-combo-clear-on { display: block; }
+.agriventure-app .ag-combo-clear:hover { background: rgba(91,69,232,.1); color: #5B45E8; }
+/* room for it, only once it is showing */
+.agriventure-app .ag-combo-has-clear:has(.ag-combo-clear-on) > input { padding-right: 30px; }
+/* the row that opens this portal own form, kept apart from the real suggestions */
+.agriventure-app .awesomplete > ul > li.ag-combo-create {
+	border-top: 1px solid var(--ag-border, #e2e8f0);
+	color: #5B45E8;
+	font-weight: 600;
+}
+.agriventure-app .awesomplete > ul > li.ag-combo-create::before { content: "+"; margin-right: 6px; font-weight: 700; }
+
+/* The Item Group filter takes several groups, so it is a different control from the
+   rest of the toolbar: a Bootstrap dropdown, which the portal theme does not dress.
+   Left alone its two buttons come out as white text on white, so they are given the
+   theme's own button faces here. */
+.agriventure-app .ag-filter-control .multiselect-list { display: block; width: 100%; height: 38px; }
+.agriventure-app .ag-filter-control .multiselect-list > .form-control {
+	height: 38px;
+	display: flex;
+	align-items: center;
+}
+.agriventure-app .multiselect-list .dropdown-menu {
+	min-width: 260px;
+	padding: 8px;
+	z-index: 1100;
+}
+.agriventure-app .multiselect-list .dropdown-input-wrapper { padding: 0 0 6px; }
+/* the rows scroll, not the whole menu, so the buttons below stay put and in view */
+.agriventure-app .multiselect-list .selectable-items {
+	max-height: 240px;
+	overflow-y: auto;
+}
+.agriventure-app .multiselect-list .dropdown-menu > li.d-flex {
+	padding: 8px 0 0;
+	border-top: 1px solid var(--ag-border);
+	margin-top: 6px;
+}
+.agriventure-app .multiselect-list .select-all-options,
+.agriventure-app .multiselect-list .clear-selections {
+	background: #fff !important;
+	background-image: none !important;
+	color: var(--ag-text) !important;
+	min-height: 30px;
+	padding: 6px 12px;
+	border-radius: 8px;
+	border: 1px solid var(--ag-border);
+	background: #fff;
+	color: #4c566d;
+	font-size: 12px;
+	font-weight: 700;
+	line-height: 1;
+}
+.agriventure-app .multiselect-list .clear-selections {
+	border-color: var(--ag-border) !important;
+	background: #fff !important;
+	background-image: none !important;
+	color: var(--ag-text) !important;
+}
+.agriventure-app .multiselect-list .select-all-options:hover {
+	border-color: #c8c0ff;
+	color: var(--ag-primary);
+}
+.agriventure-app .multiselect-list .clear-selections:hover {
+	border-color: #c8c0ff !important;
+	background: #fff !important;
+	background-image: none !important;
+	color: var(--ag-primary) !important;
+}
+
+/* prod - the portal claims .btn-primary while it is the page on screen, and that rule
+   carries one class more than the multiselect one did, so Frappe's Clear All button kept
+   white text on the white face we gave it and read as an empty box. Stated here with the
+   same prefix, so the two rules no longer disagree about this one button. */
+body.ag-portal-active .agriventure-app .multiselect-list .clear-selections,
+.agriventure-app .multiselect-list .clear-selections {
+	background: #fff !important;
+	background-image: none !important;
+	border: 1px solid var(--ag-border) !important;
+	color: var(--ag-text) !important;
+	-webkit-text-fill-color: var(--ag-text) !important;
+}
+body.ag-portal-active .agriventure-app .multiselect-list .clear-selections:hover,
+.agriventure-app .multiselect-list .clear-selections:hover {
+	background: #fff !important;
+	border-color: #c8c0ff !important;
+	color: var(--ag-primary) !important;
+	-webkit-text-fill-color: var(--ag-primary) !important;
+}
+
+/* the second table on Field Accounting needs a heading of its own, in the weight the
+   card headers already use, so the page reads as two lists and not one long one */
+.agriventure-app .ag-rep-subhead {
+	margin: 26px 0 10px;
+	font-size: 16px;
+	font-weight: 700;
+	color: var(--ag-text);
+}
+
+/* Field Accounting on the dashboard: one card under the count tiles, in the same shell
+   the Recent Activity card uses, so the page keeps reading as one page. */
+.agriventure-app .ag-fa-panel { margin-top: 18px; }
+.agriventure-app .ag-fa-card { padding-bottom: 6px; }
+.agriventure-app .ag-fa-figures {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 14px;
+	padding: 16px 18px 4px;
+}
+.agriventure-app .ag-fa-figure {
+	border: 1px solid var(--ag-border);
+	border-radius: 12px;
+	padding: 14px 16px;
+}
+.agriventure-app .ag-fa-figure strong {
+	display: block;
+	font-size: 21px;
+	font-weight: 700;
+	color: var(--ag-primary);
+	letter-spacing: -0.3px;
+}
+.agriventure-app .ag-fa-figure small {
+	display: block;
+	margin-top: 5px;
+	font-size: 12px;
+	color: var(--ag-muted);
+}
+.agriventure-app .ag-fa-source {
+	display: inline-block;
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--ag-primary);
+	background: var(--ag-primary-soft);
+	border-radius: 6px;
+	padding: 3px 8px;
+}
+.agriventure-app .ag-fa-subhead {
+	display: block;
+	margin: 20px 18px 0;
+	font-size: 14px;
+	font-weight: 700;
+	color: var(--ag-text);
+}
+.agriventure-app .ag-fa-note {
+	margin: 5px 18px 10px;
+	font-size: 12px;
+	line-height: 1.55;
+	color: var(--ag-muted);
+}
+@media (max-width: 900px) {
+	.agriventure-app .ag-fa-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* four figures, four ideas: money out, money in, where that leaves us, and labour.
+   The tints are the ones the rest of the workspace already uses for the same meanings. */
+.agriventure-app .ag-fa-figure.ag-fa-amber { background: var(--ag-amber-soft); border-color: transparent; }
+.agriventure-app .ag-fa-figure.ag-fa-amber strong { color: var(--ag-amber); }
+.agriventure-app .ag-fa-figure.ag-fa-teal { background: var(--ag-teal-soft); border-color: transparent; }
+.agriventure-app .ag-fa-figure.ag-fa-teal strong { color: var(--ag-teal); }
+.agriventure-app .ag-fa-figure.ag-fa-red { background: var(--ag-red-soft); border-color: transparent; }
+.agriventure-app .ag-fa-figure.ag-fa-red strong { color: var(--ag-red); }
+.agriventure-app .ag-fa-figure.ag-fa-violet { background: var(--ag-primary-soft); border-color: transparent; }
+.agriventure-app .ag-fa-figure.ag-fa-violet strong { color: var(--ag-primary); }
+
+.agriventure-app .ag-fa-head-right {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	flex-wrap: wrap;
+}
+.agriventure-app .ag-fa-month {
+	font: 500 13px Inter, ui-sans-serif, system-ui, sans-serif;
+	color: var(--ag-text);
+	background: var(--ag-panel);
+	border: 1px solid var(--ag-border);
+	border-radius: 9px;
+	padding: 7px 10px;
+	min-height: 36px;
+	cursor: pointer;
+}
+.agriventure-app .ag-fa-month:focus-visible { outline: 2px solid var(--ag-primary); outline-offset: 2px; }
+.agriventure-app .ag-fa-field { font-weight: 600; }
+
+/* ---- Field Accounting, laid out the way the hierarchy document asks for it ---- */
+/* the four figures are buttons now: each opens the documents it was added up from */
+.agriventure-app .ag-fa-figure {
+	display: block;
+	width: 100%;
+	text-align: left;
+	cursor: pointer;
+	transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.agriventure-app .ag-fa-figure:hover { transform: translateY(-2px); box-shadow: var(--ag-shadow-sm); }
+.agriventure-app .ag-fa-figure:focus-visible { outline: 2px solid var(--ag-primary); outline-offset: 2px; }
+.agriventure-app .ag-fa-figure em {
+	display: block;
+	margin-top: 3px;
+	font-style: normal;
+	font-size: 11px;
+	color: var(--ag-muted);
+	opacity: 0.85;
+}
+
+/* the field table and the payment card sit side by side, and stack when there is no room */
+.agriventure-app .ag-fa-split {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 300px;
+	gap: 16px;
+	padding: 4px 18px 0;
+	align-items: start;
+}
+.agriventure-app .ag-fa-block {
+	border: 1px solid var(--ag-border);
+	border-radius: 14px;
+	padding: 14px 0 8px;
+}
+.agriventure-app .ag-fa-block .ag-fa-subhead { margin: 0 16px; }
+.agriventure-app .ag-fa-block .ag-fa-note { margin: 4px 16px 10px; }
+.agriventure-app .ag-fa-dash { color: var(--ag-muted); opacity: 0.6; }
+.agriventure-app .ag-fa-total td { border-top: 1px solid var(--ag-border); font-weight: 700; }
+
+.agriventure-app .ag-fa-pay { padding-bottom: 14px; }
+.agriventure-app .ag-fa-pay-row {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	padding: 8px 16px;
+	font-size: 13px;
+	color: var(--ag-text);
+}
+.agriventure-app .ag-fa-pay-row b { margin-left: auto; font-weight: 700; }
+.agriventure-app .ag-fa-dot { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; }
+.agriventure-app .ag-fa-dot-paid { background: var(--ag-teal); }
+.agriventure-app .ag-fa-dot-partly { background: var(--ag-amber); }
+.agriventure-app .ag-fa-dot-pending { background: var(--ag-muted); }
+.agriventure-app .ag-fa-pay-foot { border-top: 1px solid var(--ag-border); padding-top: 10px; margin-top: 6px; }
+
+/* the eight categories as cards, each naming its own subcategories and its source */
+.agriventure-app .ag-fa-cats {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 12px;
+	padding: 6px 18px 18px;
+}
+.agriventure-app .ag-fa-cat {
+	display: block;
+	width: 100%;
+	text-align: left;
+	background: var(--ag-panel);
+	border: 1px solid var(--ag-border);
+	border-radius: 12px;
+	padding: 13px 15px;
+	cursor: pointer;
+	transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+.agriventure-app .ag-fa-cat:hover { border-color: var(--ag-primary); box-shadow: var(--ag-shadow-sm); }
+.agriventure-app .ag-fa-cat:focus-visible { outline: 2px solid var(--ag-primary); outline-offset: 2px; }
+.agriventure-app .ag-fa-cat-flat { cursor: default; }
+.agriventure-app .ag-fa-cat-flat:hover { border-color: var(--ag-border); box-shadow: none; }
+.agriventure-app .ag-fa-cat-top { display: flex; align-items: baseline; gap: 10px; }
+.agriventure-app .ag-fa-cat-top b { font-size: 13.5px; font-weight: 700; color: var(--ag-text); }
+.agriventure-app .ag-fa-cat-top strong {
+	margin-left: auto;
+	font-size: 14px;
+	font-weight: 700;
+	color: var(--ag-text);
+	white-space: nowrap;
+}
+.agriventure-app .ag-fa-cat small {
+	display: block;
+	margin: 5px 0 9px;
+	font-size: 11.5px;
+	line-height: 1.5;
+	color: var(--ag-muted);
+}
+
+@media (max-width: 1100px) {
+	.agriventure-app .ag-fa-split { grid-template-columns: minmax(0, 1fr); }
+	.agriventure-app .ag-fa-cats { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* the count tiles are buttons now: a browser would otherwise give them its own font,
+   centre the text and draw a border, so each of those is set back by hand */
+.agriventure-app button.ag-summary-card {
+	width: 100%;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+	appearance: none;
+	transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+}
+.agriventure-app button.ag-summary-card:hover {
+	transform: translateY(-2px);
+	border-color: var(--ag-primary);
+	box-shadow: var(--ag-shadow-sm);
+}
+.agriventure-app button.ag-summary-card:focus-visible { outline: 2px solid var(--ag-primary); outline-offset: 2px; }
+
+/* the picker row: a mode, then whatever that mode needs */
+.agriventure-app .ag-fa-mode,
+.agriventure-app .ag-fa-year,
+.agriventure-app .ag-fa-month,
+.agriventure-app .ag-fa-from,
+.agriventure-app .ag-fa-to {
+	font: 500 13px Inter, ui-sans-serif, system-ui, sans-serif;
+	color: var(--ag-text);
+	background: var(--ag-panel);
+	border: 1px solid var(--ag-border);
+	border-radius: 9px;
+	padding: 7px 10px;
+	min-height: 36px;
+	cursor: pointer;
+}
+.agriventure-app .ag-fa-mode:focus-visible,
+.agriventure-app .ag-fa-year:focus-visible,
+.agriventure-app .ag-fa-month:focus-visible,
+.agriventure-app .ag-fa-from:focus-visible,
+.agriventure-app .ag-fa-to:focus-visible { outline: 2px solid var(--ag-primary); outline-offset: 2px; }
+/* with the payment card gone the field table has the row to itself */
+.agriventure-app .ag-fa-split { grid-template-columns: minmax(0, 1fr); }
+
+/* the sales side, given the same room the expense heads get */
+.agriventure-app .ag-fa-stats {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 12px;
+	padding: 6px 18px 2px;
+}
+.agriventure-app .ag-fa-stat {
+	border: 1px solid var(--ag-border);
+	border-radius: 12px;
+	padding: 12px 15px;
+}
+.agriventure-app .ag-fa-stat strong {
+	display: block;
+	font-size: 18px;
+	font-weight: 700;
+	color: var(--ag-text);
+}
+.agriventure-app .ag-fa-stat small {
+	display: block;
+	margin-top: 4px;
+	font-size: 12px;
+	color: var(--ag-muted);
+}
+.agriventure-app .ag-fa-sales { padding: 8px 18px 18px; }
+.agriventure-app .ag-fa-sales .ag-dashboard-table {
+	border: 1px solid var(--ag-border);
+	border-radius: 14px;
+	overflow: hidden;
+}
+@media (max-width: 900px) {
+	.agriventure-app .ag-fa-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ---- the card row, and the detail that opens under it ---- */
+.agriventure-app .ag-fa-topics {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+	gap: 10px;
+	padding: 14px 18px 0;
+}
+.agriventure-app .ag-fa-topic {
+	position: relative;
+	text-align: left;
+	background: var(--ag-panel);
+	border: 1px solid var(--ag-border);
+	border-radius: 12px;
+	padding: 12px 13px 11px;
+	cursor: pointer;
+	overflow: hidden;
+	transition: border-color 0.12s ease, box-shadow 0.12s ease, transform 0.12s ease;
+}
+.agriventure-app .ag-fa-topic::before {
+	content: "";
+	position: absolute;
+	inset: 0 0 auto 0;
+	height: 3px;
+	background: transparent;
+}
+.agriventure-app .ag-fa-topic small {
+	display: block;
+	font-size: 11.5px;
+	font-weight: 600;
+	color: var(--ag-muted);
+	letter-spacing: 0.01em;
+}
+.agriventure-app .ag-fa-topic strong {
+	display: block;
+	margin-top: 4px;
+	font-size: 17px;
+	font-weight: 700;
+	letter-spacing: -0.3px;
+}
+.agriventure-app .ag-fa-topic em {
+	display: block;
+	margin-top: 3px;
+	font-style: normal;
+	font-size: 11px;
+	color: var(--ag-muted);
+}
+.agriventure-app .ag-fa-topic:hover { transform: translateY(-2px); box-shadow: var(--ag-shadow-sm); }
+.agriventure-app .ag-fa-topic:focus-visible { outline: 2px solid var(--ag-primary); outline-offset: 2px; }
+.agriventure-app .ag-fa-t-teal strong { color: var(--ag-teal); }
+.agriventure-app .ag-fa-t-violet strong { color: var(--ag-primary); }
+.agriventure-app .ag-fa-t-amber strong { color: var(--ag-amber); }
+.agriventure-app .ag-fa-topic.is-open { border-color: transparent; box-shadow: var(--ag-shadow-sm); }
+.agriventure-app .ag-fa-t-teal.is-open { background: var(--ag-teal-soft); }
+.agriventure-app .ag-fa-t-teal.is-open::before { background: var(--ag-teal); }
+.agriventure-app .ag-fa-t-violet.is-open { background: var(--ag-primary-soft); }
+.agriventure-app .ag-fa-t-violet.is-open::before { background: var(--ag-primary); }
+.agriventure-app .ag-fa-t-amber.is-open { background: var(--ag-amber-soft); }
+.agriventure-app .ag-fa-t-amber.is-open::before { background: var(--ag-amber); }
+
+.agriventure-app .ag-fa-detail { padding: 14px 18px 4px; }
+.agriventure-app .ag-fa-detail-head {
+	display: block;
+	margin-bottom: 8px;
+	font-size: 14px;
+	font-weight: 700;
+	color: var(--ag-text);
+}
+.agriventure-app .ag-fa-detail .ag-dashboard-table {
+	border: 1px solid var(--ag-border);
+	border-radius: 14px;
+	overflow: hidden;
+	max-height: 420px;
+	overflow-y: auto;
+}
+.agriventure-app .ag-fa-empty {
+	border: 1px dashed var(--ag-border);
+	border-radius: 14px;
+	padding: 26px;
+	text-align: center;
+	font-size: 13px;
+	color: var(--ag-muted);
+}
+
+/* the open card's detail and the field table side by side, stacking when the window
+   is too narrow to read two tables at once */
+.agriventure-app .ag-fa-pair {
+	display: grid;
+	grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+	gap: 16px;
+	align-items: start;
+}
+.agriventure-app .ag-fa-pair .ag-fa-detail { padding: 14px 0 4px; }
+.agriventure-app .ag-fa-pair > .ag-fa-detail:first-child { padding-left: 18px; }
+.agriventure-app .ag-fa-pair > .ag-fa-detail:last-child { padding-right: 18px; }
+@media (max-width: 1100px) {
+	.agriventure-app .ag-fa-pair { grid-template-columns: minmax(0, 1fr); }
+	.agriventure-app .ag-fa-pair > .ag-fa-detail { padding-left: 18px; padding-right: 18px; }
+}
+
+/* The camera screen no longer carries a Centre box. It used to set the centre quietly
+   for anyone posted to several farms, which is the thing we stopped doing; a control
+   that changes nothing is worse than no control. The tap list does the asking now. */
+.ag-face-centre-pick,
+.ag-face-centre-pick + label,
+.agriventure-app label:has(+ .ag-face-centre-pick) { display: none !important; }
+
+/* The centre question, answered with a thumb. Full-width rows rather than small
+   buttons in a line: this is read at arm's length, outdoors, often one-handed. */
+.ag-face-choices {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin: 10px 0 14px;
+	padding: 12px;
+	background: var(--ag-primary-soft);
+	border-radius: 14px;
+}
+.ag-face-choices-head {
+	font-size: 12px;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	color: var(--ag-primary);
+}
+.ag-face-choice {
+	display: block;
+	width: 100%;
+	min-height: 48px;
+	padding: 12px 16px;
+	font: 600 15px Inter, ui-sans-serif, system-ui, sans-serif;
+	text-align: left;
+	color: var(--ag-text);
+	background: #fff;
+	border: 1px solid var(--ag-border);
+	border-radius: 11px;
+	cursor: pointer;
+}
+.ag-face-choice:hover,
+.ag-face-choice:active {
+	border-color: var(--ag-primary);
+	background: #fff;
+	color: var(--ag-primary);
+}
+.ag-face-choice:focus-visible { outline: 2px solid var(--ag-primary); outline-offset: 2px; }
+
+/* the centre question answered with tick boxes: one day can belong to two farms */
+.ag-face-choice {
+	display: flex;
+	align-items: center;
+	gap: 11px;
+	width: 100%;
+	min-height: 48px;
+	padding: 12px 16px;
+	font: 600 15px Inter, ui-sans-serif, system-ui, sans-serif;
+	text-align: left;
+	color: var(--ag-text);
+	background: #fff;
+	border: 1px solid var(--ag-border);
+	border-radius: 11px;
+	cursor: pointer;
+	margin: 0;
+}
+.ag-face-choice input[type="checkbox"] {
+	width: 20px;
+	height: 20px;
+	margin: 0;
+	flex: 0 0 auto;
+	accent-color: var(--ag-primary);
+	cursor: pointer;
+}
+.ag-face-choice.is-ticked {
+	border-color: var(--ag-primary);
+	color: var(--ag-primary);
+}
+.ag-face-confirm {
+	display: block;
+	width: 100%;
+	min-height: 48px;
+	margin-top: 2px;
+	padding: 12px 16px;
+	font: 700 15px Inter, ui-sans-serif, system-ui, sans-serif;
+	color: #fff;
+	background: var(--ag-primary);
+	border: 0;
+	border-radius: 11px;
+	cursor: pointer;
+}
+.ag-face-confirm:disabled {
+	background: var(--ag-border);
+	color: var(--ag-muted);
+	cursor: not-allowed;
+}
+.ag-face-confirm:focus-visible { outline: 2px solid var(--ag-primary); outline-offset: 2px; }
+
+/* The Face Attendance panel is a Frappe dialog: it is appended to <body>, outside
+   .agriventure-app, where every --ag-* colour is defined. So var() resolved to
+   nothing there and the Confirm button came out transparent. The palette is
+   repeated here, on the face elements themselves, with the same values. */
+.ag-face-status,
+.ag-face-marked,
+.ag-face-choices,
+.ag-face-centre {
+	--ag-panel: #fff;
+	--ag-border: #dfe3eb;
+	--ag-text: #202638;
+	--ag-muted: #7d879c;
+	--ag-primary: #5b45e8;
+	--ag-primary-soft: #eeebff;
+	--ag-teal: #0c9d87;
+	--ag-teal-soft: #e4f5f1;
+	--ag-amber: #b77b13;
+	--ag-amber-soft: #fff3d9;
+	--ag-red: #c94459;
+	--ag-red-soft: #ffedf0;
+}
+.ag-face-confirm:hover:not(:disabled) { background: #4935cf; }
+
+/* ---- Face Attendance dialog: read at arm's length, outdoors, one-handed ---- */
+.ag-face-modal .modal-header { padding-bottom: 12px; }
+.ag-face-modal .modal-title { font-weight: 700; }
+.ag-face-modal .modal-body { padding-top: 14px; }
+
+.ag-face-status {
+	font-size: 13px;
+	line-height: 1.5;
+	font-weight: 600;
+}
+.ag-face-status:empty { display: none; }
+
+.ag-face-cam {
+	position: relative;
+	margin-top: 10px;
+	border-radius: 16px;
+	overflow: hidden;
+	background: #0d1016;
+	line-height: 0;
+}
+.ag-face-video {
+	width: 100%;
+	display: block;
+	background: #0d1016;
+	/* a tall phone gave the picture the whole screen and pushed the answer below
+	   the fold; the frame is capped so the question stays in sight */
+	max-height: 42vh;
+	object-fit: cover;
+}
+.ag-face-switch {
+	position: absolute;
+	right: 10px;
+	bottom: 10px;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: 36px;
+	padding: 0 13px;
+	border: 0;
+	border-radius: 999px;
+	background: rgba(13, 16, 22, 0.62);
+	color: #fff;
+	font: 600 12px Inter, ui-sans-serif, system-ui, sans-serif;
+	line-height: 1;
+	backdrop-filter: blur(6px);
+	cursor: pointer;
+}
+.ag-face-switch svg { width: 15px; height: 15px; }
+.ag-face-switch:hover { background: rgba(13, 16, 22, 0.8); color: #fff; }
+
+.ag-face-marked {
+	margin-top: 14px;
+	padding-top: 12px;
+	border-top: 1px solid #e8eaf0;
+	font-size: 12px;
+}
+.ag-face-marked b {
+	display: block;
+	margin-bottom: 7px;
+	font-size: 11px;
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	color: #7d879c;
+}
+.ag-face-marked ol {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	max-height: 160px;
+	overflow: auto;
+}
+.ag-face-marked li {
+	padding: 8px 11px;
+	margin-bottom: 6px;
+	border-radius: 10px;
+	background: #f4f5f9;
+	color: #202638;
+	font-size: 12.5px;
+	line-height: 1.45;
+}
+
+@media (max-width: 720px) {
+	.ag-face-modal .modal-dialog { margin: 8px; max-width: none; }
+	.ag-face-modal .modal-body { padding: 12px 14px; }
+	.ag-face-modal .modal-header { padding: 14px; }
+	.ag-face-video { max-height: 34vh; }
+}
+
+/* a dark pill on a dark frame disappears - it is unreadable exactly when the camera
+   is off or the light is poor, which is when somebody reaches for it */
+.ag-face-switch {
+	background: rgba(13, 16, 22, 0.72) !important;
+	border: 1px solid rgba(255, 255, 255, 0.28) !important;
+	box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+}
+.ag-face-switch:hover { background: rgba(13, 16, 22, 0.88) !important; }
+
+/* ---- Field Accounting on a phone ----
+   A rupee figure is long, and at 21px in half a 375px screen it ran out of the card:
+   the symbol wrapped onto its own line and the last digits were cut off. The type
+   comes down, the number is kept on one line, and the padding tightens with it. */
+@media (max-width: 560px) {
+	.agriventure-app .ag-fa-card > header {
+		flex-wrap: wrap;
+		gap: 8px;
+		padding: 11px 12px;
+		height: auto;
+		min-height: 0;
+	}
+	.agriventure-app .ag-fa-head-right { width: 100%; }
+	.agriventure-app .ag-fa-head-right small { flex: 1 1 100%; font-size: 10px; }
+
+	.agriventure-app .ag-fa-figures {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 10px;
+		padding: 12px 12px 2px;
+	}
+	.agriventure-app .ag-fa-figure { padding: 11px 12px; }
+	.agriventure-app .ag-fa-figure strong { font-size: 15px; white-space: nowrap; }
+	.agriventure-app .ag-fa-figure small { margin-top: 4px; font-size: 11px; }
+	.agriventure-app .ag-fa-figure em { font-size: 10px; line-height: 1.35; }
+
+	.agriventure-app .ag-fa-topics {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 8px;
+		padding: 12px 12px 0;
+	}
+	.agriventure-app .ag-fa-topic { padding: 10px 11px; }
+	.agriventure-app .ag-fa-topic small { font-size: 10.5px; }
+	.agriventure-app .ag-fa-topic strong { margin-top: 3px; font-size: 14px; white-space: nowrap; }
+	.agriventure-app .ag-fa-topic em { font-size: 10px; }
+
+	.agriventure-app .ag-fa-pair > .ag-fa-detail,
+	.agriventure-app .ag-fa-pair > .ag-fa-detail:first-child,
+	.agriventure-app .ag-fa-pair > .ag-fa-detail:last-child {
+		padding-left: 12px;
+		padding-right: 12px;
+	}
+	.agriventure-app .ag-fa-detail .ag-dashboard-table table { min-width: 0; }
+	.agriventure-app .ag-fa-detail th,
+	.agriventure-app .ag-fa-detail td { padding: 0 10px; white-space: nowrap; }
+}

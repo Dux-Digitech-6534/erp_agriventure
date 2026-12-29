@@ -264,6 +264,32 @@
     });
     return frame;
   }
+  // Make an app-relative export URL absolute. The portal builds these relative
+  // (e.g. "/api/method/agriventure.api.attendance_report_xlsx?..."); DownloadManager
+  // needs an absolute http(s) URL, and CookieManager needs the absolute URL to attach
+  // the session cookie — without this the native download throws / returns a login page.
+  function toAbsUrl(u) {
+    u = String(u || "");
+    try { return new URL(u, location.href).href; }
+    catch (e) { return u.charAt(0) === "/" ? (location.origin + u) : u; }
+  }
+  // Derive a sensible filename (with the right extension) from an export URL.
+  function dlName(u) {
+    try {
+      var ext = /(_pdf|\.pdf)(\?|$)/i.test(u) ? "pdf" : /(_csv|\.csv)(\?|$)/i.test(u) ? "csv" : "xlsx";
+      var nm = /[?&]name=([^&]+)/i.exec(u);                      // document PDFs carry the doc name
+      var base;
+      if (nm) { base = decodeURIComponent(nm[1]); }
+      else {
+        var seg = u.split("?")[0]; seg = seg.substring(seg.lastIndexOf("/") + 1);
+        seg = seg.replace(/^.*\./, "");                          // strip module path → method name
+        base = seg.replace(/_(xlsx|pdf|csv)$/i, "") || "agriventure";
+      }
+      base = base.replace(/[^a-z0-9._-]+/ig, "_").replace(/^_+|_+$/g, "") || "agriventure";
+      return base + "." + ext;
+    } catch (e) { return "agriventure." + (/_pdf|\.pdf/i.test(u) ? "pdf" : "xlsx"); }
+  }
+
   // Route the portal's print popup + printview/pdf links into the overlay.
   var _open = window.open;
   window.open = function (url, name) {
@@ -273,9 +299,11 @@
         try { f.contentWindow.print = function () {}; } catch (e) {}   // stop the auto-print; user taps Print/PDF
         return f.contentWindow;
       }
-      // report Excel/PDF exports (server file URLs) → native downloader with the session cookie
+      // report Excel/PDF + document PDF exports (server file URLs) → native downloader,
+      // with an ABSOLUTE url so DownloadManager + the session cookie both work.
       if (window.AndroidDownloader && window.AndroidDownloader.downloadUrl && /(_xlsx|_pdf|_csv|\.xlsx|\.csv)(\?|$)/i.test(String(url))) {
-        window.AndroidDownloader.downloadUrl(String(url), ""); return null;
+        var abs = toAbsUrl(url);
+        window.AndroidDownloader.downloadUrl(abs, dlName(abs)); return null;
       }
       if (/printview|print_format|\.pdf/i.test(String(url))) {   // print/pdf only → overlay
         var f2 = openDocOverlay("Document"); f2.src = url; return f2.contentWindow;
@@ -369,6 +397,32 @@
     }).catch(function () {});
   }
 
+  /* ---- AUTO-UPDATE the base portal: the enhancement (this file + its CSS) is
+          already always-fresh (cache-busted), but the portal's own agriventure.js
+          is served with a 1-year cache. Here we HEAD that file (bypassing cache);
+          if it changed on the server since we last saw it, we hard-refresh ONCE
+          (native clearCache + reload) so the newest portal code loads — no manual
+          pull, no reinstall, same installed version. Needs the v1.0.7+ shell's
+          hardReload; older shells skip this (manual pull-to-refresh still works). */
+  function checkPortalFreshness() {
+    try {
+      if (!(window.AndroidDownloader && window.AndroidDownloader.hardReload)) return;
+      fetch("/assets/agriventure/js/agriventure.js", { method: "HEAD", cache: "no-store" })
+        .then(function (r) {
+          var rev = r.headers.get("last-modified") || r.headers.get("etag") || "";
+          if (!rev) return;
+          var seen = null; try { seen = localStorage.getItem("ag_portalRev"); } catch (e) {}
+          if (seen == null) { try { localStorage.setItem("ag_portalRev", rev); } catch (e) {} return; } // first run: record only
+          if (seen === rev) return;                                              // portal unchanged
+          var once = null; try { once = sessionStorage.getItem("ag_portalReloaded"); } catch (e) {}
+          if (once === rev) return;                                              // already refreshed this session
+          try { localStorage.setItem("ag_portalRev", rev); } catch (e) {}        // store BEFORE reload → no loop
+          try { sessionStorage.setItem("ag_portalReloaded", rev); } catch (e) {}
+          try { window.AndroidDownloader.hardReload(); } catch (e) {}
+        }).catch(function () {});
+    } catch (e) {}
+  }
+
   /* ---- mobile: copy each items-table column header onto its cells so the
           CSS can render the row as a labelled card (no horizontal scroll) ---- */
   function labelChildTables(root) {
@@ -429,15 +483,10 @@
           '</span>' +
           '<span class="agapp-idel" role="button" aria-label="Remove">' + svg('<path d="M7.5 7l.8 12.2a1 1 0 0 0 1 .8h5.4a1 1 0 0 0 1-.8L17.5 7M6 7h12M9.5 7V4.8h5V7M10.5 11v6M13.5 11v6"/>') + '</span>' +
           '<span class="agapp-igo">' + svg('<path d="m9 18 6-6-6-6"/>') + '</span>';
-        var remove = card.querySelector(".agapp-idel");
-        var realRemove = tr.querySelector(".ag-remove-row,.ag-row-delete");
-        if (!realRemove || realRemove.disabled) remove.remove();
-        else remove.addEventListener("click", function (e) { e.stopPropagation(); haptic("Light"); realRemove.click(); setTimeout(function () { renderCards(table); }, 60); });
+        card.querySelector(".agapp-idel").addEventListener("click", function (e) { e.stopPropagation(); haptic("Light"); var del = tr.querySelector(".ag-remove-row,.ag-row-delete"); if (del) del.click(); setTimeout(function () { renderCards(table); }, 60); });
         card.addEventListener("click", function () { haptic("Light"); openItemSheet(table, tr); });
         host.appendChild(card);
       });
-      var sourceAdd = table.closest(".ag-child-table").querySelector(".ag-add-row");
-      if (!sourceAdd || sourceAdd.disabled) return;
       var add = document.createElement("button"); add.className = "agapp-additem"; add.type = "button";
       add.innerHTML = svg('<path d="M12 5v14M5 12h14"/>') + '<span>Add Item</span>';
       add.addEventListener("click", function () {
@@ -527,10 +576,18 @@
             if (td.classList.contains("ag-sr-no") || td.classList.contains("ag-row-actions")) return;
             cells.push({ label: ths[i] || "", text: td.textContent.trim() });
           });
-          var title = idEl ? idEl.textContent.trim() : (tr.getAttribute("data-name") || (cells[0] && cells[0].text) || "—");
           var amt = cells.filter(function (c) { return c.text && (/amount|total|grand|outstanding|paid|value|qty|quantity|balance/i.test(c.label) || /^[₹]|^[\d,]+(\.\d+)?$/.test(c.text)); }).pop();
-          var sub = cells.filter(function (c) { return c.text && c !== amt && c.text !== title && !/status/i.test(c.label) && /supplier|party|customer|title|name|field|centre|location|item|purpose|person|warehouse|shift/i.test(c.label); })[0]
-                 || cells.filter(function (c) { return c.text && c !== amt && c.text !== title && !/status/i.test(c.label) && !/^[₹\d]/.test(c.text); })[0];
+          // who or what the row is about - that is the headline
+          var named = cells.filter(function (c) { return c.text && c !== amt
+              && !/status/i.test(c.label) && /supplier|party|customer|title|name|field|centre|location|item|purpose|person|warehouse|shift/i.test(c.label); })[0];
+          // nothing names it? then the id stays, there is nothing else to show
+          var title = named ? named.text
+              : (idEl ? idEl.textContent.trim() : (tr.getAttribute("data-name") || (cells[0] && cells[0].text) || "—"));
+          // then the next thing worth reading - where, or when - never the id again
+          var sub = cells.filter(function (c) { return c.text && c !== amt && c !== named && c.text !== title
+              && !/status/i.test(c.label) && /centre|location|date|supplier|party|customer|field|warehouse|purpose|shift/i.test(c.label); })[0]
+              || cells.filter(function (c) { return c.text && c !== amt && c !== named && c.text !== title
+                  && !/status/i.test(c.label) && !/^[₹\d]/.test(c.text); })[0];
           var card = document.createElement("button"); card.className = "agapp-lcard"; card.type = "button";
           card.innerHTML = '<span class="agapp-lb">' + esc(badge) + '</span><span class="agapp-lc"><b>' + esc(title) + '</b>' +
             (sub ? '<span class="agapp-ls">' + esc(sub.text) + '</span>' : '') + '</span><span class="agapp-lr">' +
@@ -676,19 +733,6 @@
     });
   }
 
-  /* Ignore our generated cards: rebuilding them must not schedule another rebuild.
-     Real table/control mutations still refresh the mobile representation. */
-  function hasPortalChanges(records) {
-    var generated = ".agapp-items, .agapp-listcards, .agapp-fcards, .agapp-itemsheet";
-    return records.some(function (record) {
-      var target = record.target.nodeType === 1 ? record.target : record.target.parentElement;
-      if (target && target.closest(generated)) return false;
-      return [].slice.call(record.addedNodes).concat([].slice.call(record.removedNodes)).some(function (node) {
-        return node.nodeType !== 1 || !node.matches(generated);
-      });
-    });
-  }
-
   /* ---- boot once the portal shell exists; keep syncing tabs -------- */
   var tries = 0;
   var boot = setInterval(function () {
@@ -697,12 +741,12 @@
       buildBar();
       wirePTR();
       setupVersion();
+      checkPortalFreshness();
       // hide the tab bar whenever the full-screen POS checkout is on screen
       var syncPos = function () {
         try { document.body.classList.toggle("agri-pos-open", !!document.querySelector(".ag-pos-checkout")); } catch (e) {}
       };
-      var posT, posObs = new MutationObserver(function (records) {
-        if (!hasPortalChanges(records)) return;
+      var posT, posObs = new MutationObserver(function () {
         clearTimeout(posT); posT = setTimeout(function () {
           syncPos(); enhanceItemTables(); enhanceLists(); enhanceDetail();
         }, 140);
@@ -711,7 +755,7 @@
       syncPos(); enhanceItemTables(); enhanceLists(); enhanceDetail();
       // Frappe dialogs mount in <body> and render their grid a beat later;
       // watch the whole body subtree (debounced) so we catch the grid whenever it appears
-      var gridT, gridObs = new MutationObserver(function (records) { if (!hasPortalChanges(records)) return; clearTimeout(gridT); gridT = setTimeout(enhanceFrappeGrids, 150); });
+      var gridT, gridObs = new MutationObserver(function () { clearTimeout(gridT); gridT = setTimeout(enhanceFrappeGrids, 150); });
       gridObs.observe(document.body, { childList: true, subtree: true });
       enhanceFrappeGrids();
       var crumb = $(".ag-crumb-title");

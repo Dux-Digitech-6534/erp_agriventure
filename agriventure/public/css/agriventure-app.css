@@ -8,31 +8,33 @@
 
 /* module accents (readable on both light --ag-panel #fff and dark #101621) */
 .agriventure-app{
-  --agx-green:#2E9E44; --agx-green-deep:#1F7A34;
+  /* the website's own colour; the app overrides both to Riaan green below */
+  --agx-green:var(--ag-primary); --agx-green-deep:var(--ag-primary);
   --acc-mr:#6D5EF6; --acc-sq:#0EA5E9; --acc-po:#2E9E44;
   --acc-pr:#0E9C8B; --acc-pi:#F59E0B; --acc-pe:#EC4899; --acc-preq:#F97316;
 }
+.agri-app .agriventure-app{ --agx-green:#2E9E44; --agx-green-deep:#1F7A34; }
 .agriventure-app.ag-dark{ /* lift accents a touch on near-black */
   --acc-po:#37B457; --acc-pr:#19C0AA;
 }
 
 /* ---- kill the web-isms so it reads like an app ---- */
-.agriventure-app, .agriventure-app *{ -webkit-tap-highlight-color:transparent; }
+.agri-app .agriventure-app, .agri-app .agriventure-app *{ -webkit-tap-highlight-color:transparent; }
 body.ag-portal-active{ overscroll-behavior:none; }
-.agriventure-app :not(input):not(textarea):not(select):not([contenteditable]){
+.agri-app .agriventure-app :not(input):not(textarea):not(select):not([contenteditable]){
   -webkit-user-select:none; user-select:none;
 }
 
 /* ---- TOP BAR: clear the phone status bar (belt-and-suspenders with the
         native StatusBar plugin). Do NOT touch its background — the portal
         already themes it (#fff / .ag-dark #101621). ---- */
-.agriventure-app .ag-topbar{ padding-top:env(safe-area-inset-top, 0px); }
-.agriventure-app .ag-sidebar{ padding-top:env(safe-area-inset-top, 0px); }
-.agriventure-app .ag-crumb{ min-width:0; }
-.agriventure-app .ag-crumb b{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.agri-app .agriventure-app .ag-topbar{ padding-top:env(safe-area-inset-top, 0px); }
+.agri-app .agriventure-app .ag-sidebar{ padding-top:env(safe-area-inset-top, 0px); }
+.agri-app .agriventure-app .ag-crumb{ min-width:0; }
+.agri-app .agriventure-app .ag-crumb b{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 
 /* ---- colourful dashboard hero ---- */
-.agriventure-app .ag-dashboard-head{
+.agri-app .agriventure-app .ag-dashboard-head{
   background:linear-gradient(135deg,
       color-mix(in srgb, var(--agx-green) 13%, transparent),
       color-mix(in srgb, var(--ag-teal) 9%, transparent) 60%,
@@ -42,52 +44,53 @@ body.ag-portal-active{ overscroll-behavior:none; }
 }
 
 /* ---- KPI cards: per-module colour + accent stripe (themed surfaces) ---- */
-.agriventure-app .ag-summary-card{
+.agri-app .agriventure-app .ag-summary-card{
   position:relative; overflow:hidden; border-radius:15px;
   border:1px solid var(--ag-border) !important;
   transition:transform .15s ease;
 }
-.agriventure-app .ag-summary-card::before{
+.agri-app .agriventure-app .ag-summary-card::before{
   content:""; position:absolute; left:0; top:0; bottom:0; width:4px;
   background:var(--acc, var(--ag-primary));
 }
-.agriventure-app .ag-summary-card:active{ transform:translateY(1px) scale(.99); }
-.agriventure-app .ag-summary-card .ag-summary-icon{
+.agri-app .agriventure-app .ag-summary-card:active{ transform:translateY(1px) scale(.99); }
+.agri-app .agriventure-app .ag-summary-card .ag-summary-icon{
   background:color-mix(in srgb, var(--acc, var(--ag-primary)) 16%, transparent) !important;
   color:var(--acc, var(--ag-primary)) !important;
 }
-.agriventure-app .ag-summary-card strong{ color:var(--acc, var(--ag-primary)); }
-.agriventure-app .ag-summary-material-request{ --acc:var(--acc-mr); }
-.agriventure-app .ag-summary-supplier-quotation{ --acc:var(--acc-sq); }
-.agriventure-app .ag-summary-purchase-order{ --acc:var(--acc-po); }
-.agriventure-app .ag-summary-purchase-receipt{ --acc:var(--acc-pr); }
-.agriventure-app .ag-summary-purchase-invoice{ --acc:var(--acc-pi); }
-.agriventure-app .ag-summary-payment-entry{ --acc:var(--acc-pe); }
-.agriventure-app .ag-summary-payment-request{ --acc:var(--acc-preq); }
+.agri-app .agriventure-app .ag-summary-card strong{ color:var(--acc, var(--ag-primary)); }
+.agri-app .agriventure-app .ag-summary-material-request{ --acc:var(--acc-mr); }
+.agri-app .agriventure-app .ag-summary-supplier-quotation{ --acc:var(--acc-sq); }
+.agri-app .agriventure-app .ag-summary-purchase-order{ --acc:var(--acc-po); }
+.agri-app .agriventure-app .ag-summary-purchase-receipt{ --acc:var(--acc-pr); }
+.agri-app .agriventure-app .ag-summary-purchase-invoice{ --acc:var(--acc-pi); }
+.agri-app .agriventure-app .ag-summary-payment-entry{ --acc:var(--acc-pe); }
+.agri-app .agriventure-app .ag-summary-payment-request{ --acc:var(--acc-preq); }
 
 /* ---- nav icons: soft green chip; active state themed ---- */
-.agriventure-app .ag-nav .ag-doc-icon{
+.agri-app .agriventure-app .ag-nav .ag-doc-icon{
   background:color-mix(in srgb, var(--agx-green) 12%, transparent);
   color:var(--agx-green);
 }
-.agriventure-app .ag-nav.active .ag-doc-icon{ background:var(--agx-green); color:#fff; }
+.agri-app .agriventure-app .ag-nav.active .ag-doc-icon{ background:var(--agx-green); color:#fff; }
 
 /* ---- gradient primary buttons (Riaan green) ---- */
-.agriventure-app .ag-button-primary{
-  background:linear-gradient(135deg,#40C057,#2E8B46) !important;
+.agri-app .agriventure-app .ag-button-primary{
+  background:linear-gradient(135deg, var(--agx-green), var(--agx-green-deep)) !important;
   border-color:transparent !important;
   box-shadow:0 8px 18px rgba(46,158,68,.28) !important;
 }
 
 /* ---- smooth transition on every content swap ---- */
 @keyframes agIn{ from{opacity:0; transform:translateY(10px)} to{opacity:1; transform:none} }
-.agriventure-app .ag-content > *{ animation:agIn .28s cubic-bezier(.22,1,.36,1); }
-@media (prefers-reduced-motion:reduce){ .agriventure-app .ag-content > *{ animation:none } }
+.agri-app .agriventure-app .ag-content > *{ animation:agIn .28s cubic-bezier(.22,1,.36,1); }
+@media (prefers-reduced-motion:reduce){ .agri-app .agriventure-app .ag-content > *{ animation:none } }
 
 /* ============================================================
    Bottom tab bar (appended INSIDE .agriventure-app → inherits --ag-* + .ag-dark)
    ============================================================ */
-.agriventure-app .ag-content{ padding-bottom:78px !important; }   /* clear the bar */
+/* room for the tab bar - the app has one, a phone browser does not */
+.agri-app .agriventure-app .ag-content{ padding-bottom:78px !important; }
 
 .agapp-tabbar{
   position:fixed; left:0; right:0; bottom:0; z-index:1200;
@@ -99,6 +102,16 @@ body.ag-portal-active{ overscroll-behavior:none; }
   transition:transform .22s cubic-bezier(.22,1,.36,1);
 }
 .ag-dark .agapp-tabbar{ box-shadow:0 -6px 22px rgba(0,0,0,.35); }
+
+/* ---- a dialog owns the screen: the tab bar would sit on top of its footer,
+        which is where Save and Submit are ---- */
+body.modal-open .agapp-tabbar{ display:none !important; }
+body.modal-open .agapp-fab{ display:none !important; }
+/* belt and braces, if ever a dialog opens without Bootstrap's body class */
+.agriventure-app .modal .modal-footer,
+.modal.agapp-has-fgrid .modal-footer{
+	padding-bottom:calc(14px + env(safe-area-inset-bottom, 0px));
+}
 .agapp-tab{
   flex:1; border:0; background:transparent; cursor:pointer;
   display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;
@@ -110,7 +123,7 @@ body.ag-portal-active{ overscroll-behavior:none; }
 .agapp-tab.on svg{ transform:translateY(-1px) scale(1.06); }
 .agapp-tab.on::before{
   content:""; position:absolute; top:0; width:26px; height:3px; border-radius:0 0 3px 3px;
-  background:linear-gradient(90deg,#40C057,#0E9C8B);
+  background:linear-gradient(90deg, var(--agx-green), var(--agx-green-deep));
 }
 .agapp-tab:active svg{ transform:scale(.9); }
 
@@ -193,7 +206,7 @@ body.agri-pos-open .agriventure-app .ag-content{ padding-bottom:0 !important; }
 .agapp-update-txt span{ display:block; font-size:11px; color:var(--ag-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .agapp-update-btn{
   flex:none; border:0; border-radius:10px; padding:9px 15px; font:inherit; font-size:12.5px; font-weight:700;
-  color:#fff; background:linear-gradient(135deg,#40C057,#2E8B46); box-shadow:0 6px 16px rgba(46,158,68,.3);
+  color:#fff; background:linear-gradient(135deg, var(--agx-green), var(--agx-green-deep)); box-shadow:0 6px 16px color-mix(in srgb, var(--agx-green) 30%, transparent);
 }
 .agapp-update-x{ flex:none; border:0; background:transparent; color:var(--ag-muted); font-size:20px; width:26px; height:26px; line-height:1; }
 
@@ -209,7 +222,7 @@ body.agri-pos-open .agriventure-app .ag-content{ padding-bottom:0 !important; }
 }
 .agapp-docback{ border:0; background:transparent; color:var(--agx-green); font:inherit; font-size:14px; font-weight:700; padding:8px 10px; display:flex; align-items:center; gap:2px; }
 .agapp-doctitle{ flex:1; text-align:center; font-size:13px; font-weight:700; color:var(--ag-text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.agapp-docprint{ border:0; border-radius:9px; background:linear-gradient(135deg,#40C057,#2E8B46); color:#fff; font:inherit; font-size:12px; font-weight:700; padding:8px 12px; }
+.agapp-docprint{ border:0; border-radius:9px; background:linear-gradient(135deg, var(--agx-green), var(--agx-green-deep)); color:#fff; font:inherit; font-size:12px; font-weight:700; padding:8px 12px; }
 .agapp-docframe{ flex:1; width:100%; border:0; background:#fff; }
 
 /* ============================================================
@@ -230,6 +243,10 @@ body.agri-pos-open .agriventure-app .ag-content{ padding-bottom:0 !important; }
   .agriventure-app .ag-financial-year input{ min-height:30px !important; height:30px; font-size:11px !important; padding:0 8px !important; }
 }
 
+/* Cards are the phone layout. Above the breakpoint the real table is back,
+   and these would otherwise sit under it unstyled. */
+.agapp-items, .agapp-additem, .agapp-listcards{ display:none; }
+
 /* ============================================================
    MOBILE ITEM ENTRY — summary cards + edit sheet
    ============================================================ */
@@ -245,8 +262,13 @@ body.agri-pos-open .agriventure-app .ag-content{ padding-bottom:0 !important; }
   .agapp-inum{ width:24px; height:24px; border-radius:7px; background:var(--agx-green); color:#fff; display:grid; place-items:center; font-size:11px; font-weight:800; flex:none; font-family:var(--font-mono, monospace); }
   .agapp-iinfo{ flex:1; min-width:0; }
   .agapp-iinfo b{ display:block; font-size:14px; font-weight:600; color:var(--ag-text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .agapp-ichips{ display:flex; gap:6px; margin-top:5px; flex-wrap:wrap; }
-  .agapp-ichip{ font-size:10.5px; color:var(--ag-muted); background:var(--ag-bg); border:1px solid var(--ag-border); border-radius:6px; padding:2px 7px; white-space:nowrap; }
+  .agapp-ichips{ display:flex; gap:6px; margin-top:5px; flex-wrap:wrap; min-width:0; }
+  /* a long chip used to run under the delete icon - it wraps now instead */
+  .agapp-ichip{
+    font-size:10.5px; color:var(--ag-muted); background:var(--ag-bg);
+    border:1px solid var(--ag-border); border-radius:6px; padding:2px 7px;
+    max-width:100%; white-space:normal; overflow-wrap:anywhere;
+  }
   .agapp-idel{ color:var(--ag-red,#c94459); flex:none; padding:4px; display:grid; place-items:center; }
   .agapp-idel svg{ width:17px; height:17px; }
   .agapp-igo{ color:var(--ag-muted); flex:none; }
@@ -269,7 +291,7 @@ body.agri-pos-open .agriventure-app .ag-content{ padding-bottom:0 !important; }
 .agapp-sheet-head b{ font-size:15px; font-weight:700; color:var(--ag-text); }
 .agapp-sheet-x{ border:0; background:transparent; color:var(--agx-green); font:inherit; font-size:14px; font-weight:700; display:flex; align-items:center; gap:2px; padding:6px; }
 .agapp-sheet-x svg{ width:18px; height:18px; }
-.agapp-sheet-done{ border:0; border-radius:9px; background:linear-gradient(135deg,#40C057,#2E8B46); color:#fff; font:inherit; font-size:13px; font-weight:700; padding:8px 16px; }
+.agapp-sheet-done{ border:0; border-radius:9px; background:linear-gradient(135deg, var(--agx-green), var(--agx-green-deep)); color:#fff; font:inherit; font-size:13px; font-weight:700; padding:8px 16px; }
 .agapp-sheet-body{ flex:1; overflow:auto; padding:15px 15px calc(20px + env(safe-area-inset-bottom,0px)); background:var(--ag-bg); }
 .agapp-field{ margin-bottom:15px; }
 .agapp-flabel{ display:block; font-size:11px; letter-spacing:.03em; text-transform:uppercase; color:var(--ag-muted); font-weight:700; margin-bottom:6px; }
@@ -318,7 +340,7 @@ body.agri-fsheet-open .agapp-tabbar{ transform:translateY(120%); pointer-events:
 .agapp-itemsheet .agapp-fin:focus{ outline:none; border-color:var(--agx-green); box-shadow:0 0 0 3px color-mix(in srgb,var(--agx-green) 18%,transparent); }
 
 /* LIST views → record cards (Phase 2) */
-.agapp-listcards{ display:flex; flex-direction:column; gap:8px; padding:2px 0 4px; }
+@media (max-width:720px){ .agapp-listcards{ display:flex; flex-direction:column; gap:8px; padding:2px 0 4px; } }
 .agapp-listempty{ text-align:center; color:var(--ag-muted); font-size:12.5px; padding:26px 0; }
 .agapp-lcard{ display:flex; align-items:center; gap:11px; width:100%; text-align:left; background:var(--ag-panel); border:1px solid var(--ag-border); border-radius:13px; padding:11px 12px; font:inherit; box-shadow:var(--ag-shadow, 0 6px 20px rgba(20,40,25,.05)); }
 .agapp-lcard:active{ transform:scale(.995); }
@@ -412,11 +434,17 @@ body.agri-fsheet-open .agapp-tabbar{ transform:translateY(120%); pointer-events:
   .agriventure-app .ag-form-heading h1{ font-size:20px; line-height:1.25; margin:0; word-break:break-word; }
   .agriventure-app .ag-doc-state{ align-self:flex-start; }
 
-  .agriventure-app .ag-form-actions{ display:flex; flex-wrap:wrap; gap:8px; }
-  .agriventure-app .ag-form-actions .ag-button{ min-height:44px; border-radius:12px; font-weight:650; }
-  /* "Back to List" first + full width, so there's always one clear way back */
+  .agriventure-app .ag-form-actions{ display:flex; flex-wrap:wrap; gap:6px; }
+  /* tight enough that Back, print, Create and Cancel share one row */
+  .agriventure-app .ag-form-actions .ag-button{
+    min-height:44px; border-radius:12px; font-weight:650;
+    padding-left:11px; padding-right:11px;
+  }
+  /* "Back to List" first, and only as wide as it needs to be - stretched across
+     the row it put the arrow and the words at opposite ends */
   .agriventure-app .ag-form-actions .ag-back{
-    order:-1; flex:1 1 100%; justify-content:center;
+    order:-1; flex:0 0 auto; width:auto; justify-self:start;
+    justify-content:center; gap:6px; padding-left:14px; padding-right:16px;
     background:var(--ag-panel) !important;
     color:var(--agx-green-deep, var(--agx-green)) !important;
     border:1.5px solid color-mix(in srgb, var(--agx-green) 32%, transparent) !important;
@@ -502,10 +530,22 @@ body.agri-fsheet-open .agapp-tabbar{ transform:translateY(120%); pointer-events:
   /* ---------- Report views: filters, modes, charts ---------- */
   .agriventure-app .ag-filter-toolbar{
     display:flex; flex-direction:column; gap:11px; grid-template-columns:none !important;
+    /* the grid's align-items:end means "bottom"; in this column it would mean
+       "right", and it pushed every filter to the right edge */
+    align-items:stretch;
     background:var(--ag-panel); border:1px solid var(--ag-border); border-radius:14px; padding:13px; margin-bottom:12px;
   }
   .agriventure-app .ag-filter-toolbar .ag-filter-control{ width:100%; }
-  .agriventure-app .ag-filter-toolbar .ag-filter-clear{ align-self:flex-start; min-height:40px; }
+  /* Clear is a button, not a field: it keeps its own width and stays on the left
+     with everything else, instead of stretching across the card */
+  .agriventure-app .ag-filter-toolbar .ag-filter-field{ justify-content:flex-start; }
+  .agriventure-app .ag-filter-toolbar .ag-filter-clear,
+  .agriventure-app .ag-filter-toolbar .ag-rep-clear{
+    align-self:flex-start; width:auto; min-height:40px;
+  }
+  .agriventure-app .ag-filter-toolbar .ag-filter-field-clear .ag-filter-control{
+    display:flex; justify-content:flex-start; width:auto;
+  }
 
   .agriventure-app .ag-rep-modes{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:12px; }
   .agriventure-app .ag-rep-mode{ flex:1 1 auto; min-height:44px; border-radius:12px; }
@@ -517,4 +557,61 @@ body.agri-fsheet-open .agapp-tabbar{ transform:translateY(120%); pointer-events:
     padding:12px; margin-bottom:12px; overflow-x:auto;
   }
   .agriventure-app .ag-report-body{ overflow-x:auto; }
+}
+
+/* vbatch06e - attendance: the face is the main road, Add is the lay-by */
+.agriventure-app .ag-page-head-actions .ag-face-attendance{
+	background:var(--agx-green) !important; border-color:var(--agx-green) !important;
+	color:#fff !important; font-weight:700;
+}
+.agriventure-app .ag-page-head-actions .ag-face-attendance svg{ color:#fff !important; }
+.agriventure-app .ag-page-head-actions:has(.ag-face-attendance) .ag-new{
+	background:#fff !important; color:var(--ag-text) !important;
+	border:1px solid var(--ag-border) !important; box-shadow:none !important;
+}
+.agriventure-app .ag-page-head-actions:has(.ag-face-attendance) .ag-new svg{ color:var(--ag-text) !important; }
+.agriventure-app .ag-page-head-actions:has(.ag-face-attendance){ flex-wrap:wrap; }
+.agriventure-app .ag-page-head-actions:has(.ag-face-attendance)::after{
+	content:"Face not working? Add manually."; flex:1 1 100%;
+	margin-top:-2px; color:var(--ag-muted); font-size:11px; line-height:1.4;
+}
+/* the camera scans by itself, so the dialog's button row is dead weight */
+body.agri-app .modal:has(.ag-face-marked) .modal-footer{ display:none !important; }
+
+/* vapkonly06f - the phone till. Moved here from the portal stylesheet so it applies
+   in the app only; a mobile browser keeps the layout it always had. */
+
+/* vpos06c - the till on a phone: pick first, pay last, and nothing squeezed into
+   half a row. The 900px rule above puts the cart first; this is deliberate. */
+@media(max-width:900px){
+.ag-pos-cart{order:1}
+.ag-pos-catalog-head{flex-direction:column;padding:11px;gap:8px}
+.ag-pos-catalog-head>*{width:100%;min-width:0}
+.ag-pos-item-group{min-width:0;width:100%}
+.ag-pos-item-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:11px}
+.ag-pos-item-tile{min-height:0;padding:9px;gap:4px;border-radius:10px}
+.ag-pos-item-name{font-size:11px}
+.ag-pos-item-thumb{aspect-ratio:1.6/1}
+}
+
+/* vbatch06e - phone till, part two: thumb-sized controls, a readable cart line,
+   and nothing running off the right edge */
+@media(max-width:900px){
+.ag-pos-checkout{padding:13px 11px}
+.ag-pos-catalog,.ag-pos-cart{min-width:0;max-width:100%}
+.ag-pos-catalog-head .ag-search-control{height:46px;border-radius:11px;font-size:13px}
+.ag-pos-item-group{height:46px;border-radius:11px;font-size:13px}
+/* the name no longer fights the qty box for room - it takes the row above */
+.ag-pos-cart-line{grid-template-columns:auto auto minmax(0,1fr) auto;row-gap:7px;padding:10px 0}
+.ag-pos-line-name{grid-column:1/-1;font-size:12.5px;white-space:normal;overflow-wrap:anywhere}
+.ag-pos-line-amount{text-align:right}
+}
+
+/* vthree06h - search and group filter, exactly the same height */
+@media(max-width:900px){
+.ag-pos-catalog-head .ag-search-control,
+.ag-pos-catalog-head .ag-pos-item-group{
+	box-sizing:border-box;height:48px;min-height:48px;
+	border-radius:11px;font-size:13px;
+}
 }

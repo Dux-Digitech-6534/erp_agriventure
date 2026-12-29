@@ -1,6 +1,6 @@
 {
-  "version": "1.0.7",
-  "versionCode": 8,
+  "version": "1.0.8",
+  "versionCode": 9,
   "url": "https://agriventure.raisoni.net/m",
-  "notes": "Redesigned report + document screens, pull-to-refresh, one-tap back, and refresh now always pulls the latest from the server"
+  "notes": "Attendance camera (face-check) + location now work; redesigned screens, pull-to-refresh and auto-update included"
 }

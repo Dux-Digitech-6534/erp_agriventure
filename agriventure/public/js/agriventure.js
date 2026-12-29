@@ -126,7 +126,7 @@ const LINKED_ROW_FIELDS = {
 
 // Documents that carry a Connections tab, the way the desk shows one
 const CONNECTION_KINDS = ["payment-request", "material-request", "supplier-quotation", "purchase-order",
-	"purchase-receipt", "purchase-invoice", "payment-entry"];
+	"purchase-receipt", "purchase-invoice", "payment-entry", "sales-invoice"];
 
 const PARENT_ROW_FIELDS = {
 	schedule_date: { table: "items", field: "schedule_date" },
@@ -230,7 +230,11 @@ const ATTENDANCE_KINDS = ["attendance-log", "shift-details"];
 const CROP_KINDS = ["harvest-log", "spraying-log", "sowing-log", "fertigation-log"];
 
 // Point of sale configuration. Standard ERPNext doctypes, no customisation of our own.
-const POS_KINDS = ["pos-profile", "pos-opening-entry", "pos-closing-entry", "pos-invoice", "pos-invoice-merge-log"];
+// Sales Invoice sits last: it is where a shift's bills end up once the closing entry
+// consolidates them, and where the money is collected - the end of the till's trail
+// rather than part of its setup.
+const POS_KINDS = ["pos-profile", "pos-opening-entry", "pos-closing-entry", "pos-invoice",
+	"pos-invoice-merge-log", "sales-invoice"];
 
 // only the profile is plain configuration; the two shift entries are submittable
 const POS_CONFIG_KINDS = ["pos-profile"];
@@ -254,7 +258,10 @@ const FUEL_ATTACH_FIELDS = ["upload_invoice__invoice_copy",
 	"upload_fuel_station_proof__fuel_station_receipt"];
 
 const FUEL_NS = "agriventure_nagpur_erp.agriventure_nagpur_erp.doctype";
-const FUEL_STOCK_METHOD = `${FUEL_NS}.fuel_for_stock.fuel_for_stock.get_fuel_stock_by_warehouse`;
+// Asked for the balance on the entry's own date. The old method read `tabBin`,
+// which only ever holds today - on a back-dated entry it showed fuel that was
+// not in the tank that day.
+const FUEL_STOCK_METHOD = "agriventure.portal_extras.fuel_stock_on_date";
 const VEHICLE_READING_METHOD = `${FUEL_NS}.fuel_for_distribution.fuel_for_distribution.get_last_vehicle_reading_child`;
 
 // What counts as running low, in litres. Both desk scripts use 30 for diesel; they
@@ -281,23 +288,33 @@ const SETUP_KINDS = ["company",
 	"supplier", "supplier-group", "customer", "customer-group",
 	"price-list", "item-price", "mode-of-payment", "address", "account", "cost-center"];
 
-// The four the sidebar actually lists, in this order. The others above stay carried by
+// The ones the sidebar actually lists, in this order. The others above stay carried by
 // the workspace - their lists and forms still exist and still answer a Link click - they
 // are simply not offered as a menu entry, the same way the old till button is kept.
-// Account sits beside Cost Center: the two masters every posting reaches for.
-const SETUP_NAV_KINDS = ["item", "warehouse", "supplier", "customer", "address",
+// Company leads, as it does in ERPNext's own Settings - its form was already reachable
+// here, it just had no way in. Account sits beside Cost Center: the two masters every
+// posting reaches for.
+const SETUP_NAV_KINDS = ["company", "item", "warehouse", "supplier", "customer", "address",
 	"account", "cost-center"];
 
 // Documents this workspace only ever reads. A Stock Entry is posted by a crop log, so
 // the form must not offer Save, Submit or Cancel - cancelling one would unpost stock.
 // Written by ERPNext itself, so this workspace shows them and never edits them
-const READ_ONLY_KINDS = ["pos-invoice", "pos-invoice-merge-log"];
+// A consolidated Sales Invoice is written by the merge log, and ERPNext refuses an
+// edit to one. The rest are read here for the same reason the POS Invoice is: to see
+// what is owed. Collecting it happens through Create > Payment, which stays available.
+const READ_ONLY_KINDS = ["pos-invoice", "pos-invoice-merge-log", "sales-invoice"];
 
 // Cancel is the exception to that. The desk offers it on a POS Invoice and ERPNext
 // refuses one that has already been consolidated, so the rule stays its own. A Stock
 // Entry is deliberately left out - cancelling it would unpost the stock a crop log put
 // there - and so is a merge log, which would unconsolidate a day of sales.
 const CANCELLABLE_READ_ONLY_KINDS = ["pos-invoice"];
+// Modes the till will not offer. "Credit" settles the invoice in full rather
+// than leaving anything owing, so a sale taken on it reads as fully paid and
+// the debt is never recorded. Leave the amount unpaid instead.
+const POS_HIDDEN_MODES = ["Credit"];
+
 const POS_PAGE_METHOD = "erpnext.selling.page.point_of_sale.point_of_sale";
 
 // Tiles under the KPI cards. Every one opens a list this workspace actually has - a
@@ -309,6 +326,8 @@ const KPI_SHORTCUTS = [
 	{ report: "sales", label: "Sales", icon: "money-coins-1" },
 	{ report: "fuel-stock", label: "Fuel Stock", icon: "stock" },
 	{ report: "fuel-issue", label: "Fuel Distribution", icon: "tool" },
+	{ report: "stock-consumption", label: "Stock Consumption", icon: "stock" },
+	{ report: "labour-shift", label: "Labour Shift Details", icon: "users" },
 	// `desk` opens ERPNext's own report on the desk. These three are the accounts
 	// team's, with filters and drilldowns this workspace has no version of, so they
 	// are handed over whole rather than half-rebuilt.
@@ -324,6 +343,8 @@ const REPORT_VIEWS = {
 	sales: "loadSalesReport",
 	"fuel-stock": "loadFuelStockReport",
 	"fuel-issue": "loadFuelIssueReport",
+	"stock-consumption": "loadStockConsumptionReport",
+	"labour-shift": "loadLabourShiftReport",
 	"general-ledger": "loadGeneralLedger",
 	"stock-ledger": "loadStockLedger",
 };
@@ -340,6 +361,8 @@ const VIEW_ROUTES = {
 	"sales-report": "loadSalesReport",
 	"fuel-stock-report": "loadFuelStockReport",
 	"fuel-distribution-report": "loadFuelIssueReport",
+	"stock-consumption-report": "loadStockConsumptionReport",
+	"labour-shift-report": "loadLabourShiftReport",
 	"general-ledger": "loadGeneralLedger",
 	"stock-ledger": "loadStockLedger",
 	// the till: a shift has to be open, and openPosCheckoutLanding is what asks for one
@@ -365,6 +388,61 @@ const FUEL_REPORTS = {
 		],
 		empty: "Nothing was bought between {0} and {1} for these filters.",
 		emptyTitle: "No fuel purchases here.",
+	},
+	// No chart on this one: a list of who did what, at what time, has nothing to
+	// plot. Leaving `chart` out is what takes the Graph button off the toolbar.
+	"labour-shift": {
+		title: "Labour Shift Details",
+		method: "labour_shift_report",
+		load: "labourShiftReport",
+		money: [],
+		totals: [],
+		filters: [
+			{ key: "centre", label: "Centre / Location", doctype: "Centre and Location Details", multi: true,
+				// a field belongs to one centre, so changing the centre drops a field from another
+				empty: "All Centres", clears: ["field"] },
+			{ key: "person", label: "Labour Name", doctype: "Labour Information", empty: "All Labour" },
+			{ key: "task", label: "Task", doctype: "Category Master", empty: "All Tasks" },
+			{ key: "field", label: "Name of Field", doctype: "Field Details", empty: "All Fields",
+				query: (state) => (state.centre?.length
+					? { centre__location_fd: ["in", state.centre] }
+					: {}) },
+		],
+		empty: "Nobody was assigned between {0} and {1} for these filters.",
+		emptyTitle: "No shift assignments here.",
+	},
+	// Not fuel. The toolbar, table, chart and both exports below are the engine
+	// behind every dashboard of this shape, and this is one of them.
+	"stock-consumption": {
+		title: "Stock Consumption",
+		method: "stock_consumption_report",
+		load: "stockConsumptionReport",
+		chart: "Consumed Daily",
+		money: ["amount"],
+		totals: [{ key: "consumed", label: "Total Consumed" },
+			{ key: "amount", label: "Balance Amount", money: true }],
+		filters: [
+			{ key: "item_group", label: "Item Group", doctype: "Item Group", multi: true,
+				// choosing a group drops an item that is no longer inside it
+				empty: "All Groups", clears: ["item"] },
+			{ key: "item", label: "Item", doctype: "Item", empty: "All Items",
+				// only the items of whichever groups are chosen, so the two agree
+				query: (state) => (state.item_group?.length
+					? { item_group: ["in", state.item_group] }
+					: {}) },
+			{ key: "warehouse", label: "Warehouse", doctype: "Warehouse",
+				// a group warehouse holds nothing itself; its children carry the stock
+				empty: "All Warehouses", query: { is_group: 0 } },
+		],
+		views: [
+			{ key: "itemwise", label: "Item Wise",
+				columns: ["item", "item_group", "uom", "consumed", "balance", "amount"] },
+			{ key: "openclose", label: "Opening / Closing",
+				columns: ["item", "item_group", "uom", "opening", "received", "consumed", "balance"],
+				totals: [{ key: "opening", label: "Total Opening" }, { key: "balance", label: "Total Closing" }] },
+		],
+		empty: "Nothing moved between {0} and {1} for these filters.",
+		emptyTitle: "No stock movement here.",
 	},
 	"fuel-issue": {
 		title: "Fuel Distribution Dashboard",
@@ -536,6 +614,9 @@ const LIST_COLUMN_LABELS = {
 	// Paid here means the bill carries no outstanding, whatever mode settled it - so
 	// the two money columns sit side by side rather than the status speaking alone
 	"pos-invoice": { grand_total: "Total", paid_amount: "Paid", outstanding_amount: "Outstanding" },
+	// what is still owed is the whole point of this list, so it is named rather than
+	// left to read as a bare field label
+	"sales-invoice": { grand_total: "Total", outstanding_amount: "Outstanding" },
 	// the field records the exception, the column reads as the state
 	"pos-profile": { disabled: "Status" },
 	"pos-opening-entry": { period_start_date: "Period Start Date", period_end_date: "Period End Date" },
@@ -591,6 +672,11 @@ const LIST_LINK_COLUMN = {
 };
 
 const LIST_FILTERS = {
+	// Fuel is looked for by what it was and where it came from; Title is not
+	// filled on these at all
+	"fuel-for-distribution": [["id", "ID", "name"], ["fuel", "Fuel Type", "item"],
+		["warehouse", "Warehouse", "warehouse"], ["company", "Company", "company"],
+		["purpose", "Purpose", "purpose"]],
 	"field-details": [["id", "ID", "name"], ["field", "Name of Field", "name_of_field"],
 		["centre", "Centre / Location", "centre__location_fd"]],
 	// name_of_person carries first + last together, so one box searches both
@@ -625,14 +711,17 @@ const LIST_FILTERS = {
 		["status", "Status", "status"]],
 	"purchase-invoice": [["id", "ID", "name"], ["supplier", "Supplier", "supplier"], ["company", "Company", "company"],
 		["status", "Status", "status"]],
+	"sales-invoice": [["id", "ID", "name"], ["customer", "Customer", "customer"], ["company", "Company", "company"],
+		["status", "Status", "status"]],
 	"payment-request": [["id", "ID", "name"], ["party", "Party", "party"],
 		["reference", "Reference Name", "reference_name"], ["status", "Status", "status"]],
 	"journal-entry": [["id", "ID", "name"], ["type", "Entry Type", "voucher_type"],
 		["reference", "Reference Number", "cheque_no"]],
 	"payment-entry": [["id", "ID", "name"], ["paymenttype", "Payment Type", "payment_type"],
 		["partytype", "Party Type", "party_type"], ["party", "Party", "party"]],
-	"attendance-log": [["id", "ID", "name"], ["person", "Person", "name_of_person_al"],
-		["centre", "Centre / Location", "centre__location_al"], ["loginstatus", "Login Status", "login_status_al"]],
+	// no ID box (the column is gone) and no Login Status (Log Out already says it)
+	"attendance-log": [["person", "Person", "name_of_person_al"],
+		["centre", "Centre / Location", "centre__location_al"]],
 	// the centre already stands in for the title here, so there is nothing left for one
 	"shift-details": [["id", "ID", "name"], ["centre", "Centre / Location", "centre__location_sd"],
 		// the labour table, filtered the way the crop logs filter theirs
@@ -702,10 +791,13 @@ class AgriventureApi {
 	activity(kind, name) { return this.call("document_activity", { kind, name }); }
 	kpi(date) { return this.call("kpi_dashboard", { date }); }
 	attendanceReport(args) { return this.call("attendance_report", args); }
+	fieldAccounting(args) { return this.call("field_accounting_report", args); }
 	productionReport(args) { return this.call("production_report", args); }
 	salesReport(args) { return this.call("sales_report", args); }
 	fuelStockReport(args) { return this.call("fuel_stock_report", args); }
 	fuelIssueReport(args) { return this.call("fuel_issue_report", args); }
+	stockConsumptionReport(args) { return this.call("stock_consumption_report", args); }
+	labourShiftReport(args) { return this.call("labour_shift_report", args); }
 	deskReport(key, filters) { return this.call("desk_report", { key, filters: JSON.stringify(filters) }); }
 	attachFiles(kind, name, files) { return this.call("attach_files", { kind, name, files: JSON.stringify(files) }); }
 	createTarget(kind, name, label) { return this.call("make_create_target", { kind, name, label }); }
@@ -723,6 +815,7 @@ class AgriventurePortal {
 			"purchase-order": { title: "Purchase Order", badge: "PO", icon: "file", summary: "Purchase Orders" },
 			"purchase-receipt": { title: "Purchase Receipt", badge: "PR", icon: "stock", summary: "Purchase Receipts" },
 			"purchase-invoice": { title: "Purchase Invoice", badge: "PI", icon: "accounting", summary: "Purchase Invoices" },
+			"sales-invoice": { title: "Sales Invoice", badge: "SI", icon: "accounting", summary: "Sales Invoices" },
 			"payment-entry": { title: "Payment Entry", badge: "PE", icon: "money-coins-1", summary: "Payment Entries" },
 			"payment-request": { title: "Payment Request", badge: "PRQ", icon: "money-coins-1", summary: "Payment Requests" },
 			"journal-entry": { title: "Journal Entry", badge: "JE", icon: "small-file", summary: "Journal Entries" },
@@ -796,7 +889,7 @@ class AgriventurePortal {
 	}
 
 	ensureStyles() {
-		const href = "/assets/agriventure/css/agriventure.css?v=perms30c";
+		const href = "/assets/agriventure/css/agriventure.css?v=fa3400";
 		let link = document.getElementById("agriventure-live-styles");
 		if (!link) {
 			link = document.createElement("link");
@@ -988,8 +1081,10 @@ class AgriventurePortal {
 	}
 
 	bindLinkRedirects() {
-		// its own namespace, so bindShellEvents' off(".agriventure") never drops it
-		this.wrapper.off(".aglink").on("click.aglink", "a[href^='/app/']", (event) => {
+		// Bound on the body, not the wrapper: a Frappe dialog mounts outside the
+		// workspace, and the Link arrow inside one was reaching the desk form.
+		// Its own namespace, so bindShellEvents' off(".agriventure") never drops it.
+		$(document.body).off(".aglink").on("click.aglink", "a[href^='/app/']", (event) => {
 			const anchor = $(event.currentTarget);
 			// the brand goes to Dux Portal on purpose, and a report's links open a new tab
 			if (anchor.is(".ag-brand, .ag-rep-link") || anchor.attr("target")) return;
@@ -1221,12 +1316,10 @@ class AgriventurePortal {
 		if (this.fiscalYears) return this.fiscalYears;
 		let rows = [];
 		try {
-			rows = await frappe.db.get_list("Fiscal Year", {
-				fields: ["name", "year_start_date", "year_end_date"],
-				filters: { disabled: 0 },
-				order_by: "year_start_date desc",
-				limit: 20,
-			});
+			// not frappe.db.get_list: that reads the doctype under the user's own
+			// permissions, and the dialog it raises for anyone outside accounts
+			// cannot be caught here - Frappe shows it before this promise rejects
+			rows = await frappe.xcall("agriventure.api.portal_fiscal_years");
 		} catch (error) {
 			rows = [];
 		}
@@ -1308,6 +1401,244 @@ class AgriventurePortal {
 		return year ? [year.from, year.to] : [null, null];
 	}
 
+
+	// The field accounting picture, on the dashboard itself rather than a page of its own.
+	// Every figure is read off a document that already exists - purchases off Purchase
+	// Receipts (an order is a promise, a receipt is the cost), sales off POS, labour off
+	// Attendance, produce off Harvest Logs - so nothing is counted twice. It loads after
+	// the dashboard has drawn: a slow sum must never hold the rest of the page back, and
+	// on a server that has not restarted yet the panel just stays away.
+
+	// three ways of choosing the same thing: a month, a whole year, or two dates typed
+	// in by hand. Whichever is picked, it comes out as the one pair the server wants.
+	accountingPeriod() {
+		const today = new Date();
+		const pad = (value) => String(value).padStart(2, "0");
+		this.faMode = this.faMode || "month";
+		this.faMonth = this.faMonth || `${today.getFullYear()}-${pad(today.getMonth() + 1)}`;
+		this.faYear = this.faYear || String(today.getFullYear());
+
+		if (this.faMode === "year") {
+			return { from: `${this.faYear}-01-01`, to: `${this.faYear}-12-31` };
+		}
+		if (this.faMode === "range") {
+			const [year, month] = this.faMonth.split("-").map(Number);
+			this.faFrom = this.faFrom || `${this.faMonth}-01`;
+			this.faTo = this.faTo || `${this.faMonth}-${pad(new Date(year, month, 0).getDate())}`;
+			// typed by hand, so the two can end up the wrong way round
+			return this.faFrom <= this.faTo
+				? { from: this.faFrom, to: this.faTo }
+				: { from: this.faTo, to: this.faFrom };
+		}
+		const [year, month] = this.faMonth.split("-").map(Number);
+		// the 0th day of the next month is the last day of this one, February included
+		return { from: `${this.faMonth}-01`, to: `${this.faMonth}-${pad(new Date(year, month, 0).getDate())}` };
+	}
+
+	accountingPickers() {
+		const years = [];
+		const thisYear = new Date().getFullYear();
+		for (let back = 0; back < 6; back++) years.push(String(thisYear - back));
+		const modes = [["month", __("Month")], ["year", __("Year")], ["range", __("Date range")]]
+			.map(([key, label]) =>
+				`<option value="${key}"${key === this.faMode ? " selected" : ""}>${label}</option>`).join("");
+		const yearOptions = years.map((year) =>
+			`<option value="${year}"${year === this.faYear ? " selected" : ""}>${year}</option>`).join("");
+
+		if (this.faMode === "year") {
+			return `<select class="ag-fa-mode">${modes}</select>
+				<select class="ag-fa-year">${yearOptions}</select>`;
+		}
+		if (this.faMode === "range") {
+			return `<select class="ag-fa-mode">${modes}</select>
+				<input type="date" class="ag-fa-from" value="${this.faFrom}">
+				<input type="date" class="ag-fa-to" value="${this.faTo}">`;
+		}
+		return `<select class="ag-fa-mode">${modes}</select>
+			<input type="month" class="ag-fa-month" value="${this.faMonth}">`;
+	}
+
+	// a list this portal already knows how to open, or nothing where it has no such screen
+	accountingKind(source) {
+		const kinds = {
+			"Purchase Receipt": "purchase-receipt",
+			"Purchase Order": "purchase-order",
+			"Purchase Invoice": "purchase-invoice",
+			"POS Invoice": "pos-invoice",
+			"Transport Log": "transport-log",
+		};
+		const kind = kinds[source];
+		return kind && this.boot.doctypes && this.boot.doctypes[kind] ? kind : "";
+	}
+
+	openAccountingList(kind) {
+		if (!kind) return;
+		this.state.kind = kind;
+		this.state.start = 0;
+		this.loadList();
+	}
+
+	// one row of cards, and the card you press opens its own rows underneath. Nothing
+	// navigates away: the month you are looking at stays the month you are looking at.
+	accountingDetailTable(detail, money, number) {
+		if (!detail || !(detail.rows || []).length) {
+			return `<div class="ag-fa-empty">${__("Nothing recorded in this period")}</div>`;
+		}
+		const cell = (column, row) => {
+			const value = row[column.key];
+			if (column.type === "money") return money(value);
+			if (column.type === "qty") {
+				return `${number(value)}${row.uom ? ` <small>${this.escape(row.uom)}</small>` : ""}`;
+			}
+			return this.escape(value == null ? "" : value);
+		};
+		const right = (column) => (column.type === "money" || column.type === "qty" ? " class=\"ag-align-right\"" : "");
+		const head = detail.columns.map((column) =>
+			`<th${right(column)}>${this.escape(column.label)}</th>`).join("");
+		const body = detail.rows.map((row) =>
+			`<tr>${detail.columns.map((column) => `<td${right(column)}>${cell(column, row)}</td>`).join("")}</tr>`).join("");
+		const money_column = detail.columns.find((column) => column.type === "money");
+		const total = money_column
+			? `<tr class="ag-fa-total">
+				<td><b>${__("Total")}</b></td>
+				${detail.columns.slice(1).map((column) => `<td${right(column)}>${
+					column.key === money_column.key
+						? money(detail.rows.reduce((sum, row) => sum + flt(row[column.key]), 0))
+						: "—"}</td>`).join("")}
+			</tr>`
+			: "";
+		return `<div class="ag-dashboard-table"><table>
+			<thead><tr>${head}</tr></thead><tbody>${body}${total}</tbody>
+		</table></div>`;
+	}
+
+	async fillDashboardAccounting(content) {
+		const panel = content.find(".ag-fa-panel");
+		if (!panel.length) return;
+
+		const period = this.accountingPeriod();
+
+		panel.html(`<section class="ag-dashboard-card ag-fa-card">
+			<div class="ag-loading-panel">${__("Loading report...")}</div></section>`);
+
+		let data;
+		try {
+			data = await this.api.fieldAccounting({
+				from_date: period.from, to_date: period.to, centre: "[]",
+			});
+		} catch (error) {
+			panel.empty();
+			return;
+		}
+
+		this.reportCurrency = data.currency;
+		const money = (value) => this.reportMoney(value);
+		const number = (value) => this.reportNumber(value);
+		const s = data.summary;
+		const details = data.details || {};
+
+		// the four that say where the business stands, in the colours the rest of the
+		// workspace already uses for these meanings
+		const figures = [
+			["amber", money(s.total_expenses), __("Total Expenses"), __("everything that went out")],
+			["teal", money(s.total_income), __("Total Income"), `${s.bills || 0} ${__("POS bills")}`],
+			[s.net < 0 ? "red" : "teal", money(s.net), __("Net Position"), __("income less expenses")],
+			["violet", money(s.labour), __("Labour Cost"), `${number(s.present_days || 0)} ${__("present days")}`],
+		].map(([tone, value, label, hint]) =>
+			`<div class="ag-fa-figure ag-fa-${tone}">
+				<strong>${value}</strong><small>${label}</small><em>${hint}</em>
+			</div>`).join("");
+
+		// sales first: it is the only one that brings money in
+		const topics = [{
+			key: "Sales", label: __("Sales"), amount: s.total_income,
+			hint: `${s.items_sold || 0} ${__("items")}`, tone: "teal",
+		}].concat(data.rows.map((row) => ({
+			key: row.head, label: row.head, amount: row.amount,
+			hint: row.source, tone: row.head === "Labour Expenses" ? "violet" : "amber",
+		})));
+		this.faTopic = topics.some((topic) => topic.key === this.faTopic) ? this.faTopic : "Sales";
+
+		const cards = topics.map((topic) => `<button type="button"
+			class="ag-fa-topic ag-fa-t-${topic.tone}${topic.key === this.faTopic ? " is-open" : ""}"
+			data-topic="${this.escape(topic.key)}">
+			<small>${this.escape(topic.label)}</small>
+			<strong>${money(topic.amount)}</strong>
+			<em>${this.escape(topic.hint || "")}</em>
+		</button>`).join("");
+
+		const fieldRows = data.fields.map((row) => `<tr>
+			<td><button type="button" class="ag-doc-link ag-fa-field" data-centre="${this.escape(row.centre)}">${this.escape(row.centre)}</button></td>
+			<td class="ag-align-right">${number(row.present)}</td>
+			<td class="ag-align-right">${money(row.labour)}</td>
+			<td class="ag-align-right">${number(row.harvest)}</td>
+		</tr>`).join("") || `<tr><td colspan="4" class="ag-empty">${__("Nothing recorded in this period")}</td></tr>`;
+
+		panel.html(`<section class="ag-dashboard-card ag-fa-card">
+			<header>
+				<b>${__("Field Accounting")}</b>
+				<span class="ag-fa-head-right">
+					<small>${this.escape(data.caption || "")}</small>
+					${this.accountingPickers()}
+				</span>
+			</header>
+
+			<div class="ag-fa-figures">${figures}</div>
+
+			<div class="ag-fa-topics">${cards}</div>
+			<div class="ag-fa-pair">
+				<div class="ag-fa-detail">
+					<b class="ag-fa-detail-head ag-fa-topic-head">${this.escape(this.faTopic)}</b>
+					<div class="ag-fa-detail-body">${this.accountingDetailTable(details[this.faTopic], money, number)}</div>
+				</div>
+
+				<div class="ag-fa-detail">
+					<b class="ag-fa-detail-head">${__("Field-wise position")}</b>
+					<div class="ag-dashboard-table"><table>
+					<thead><tr>
+						<th>${__("Field")}</th>
+						<th class="ag-align-right">${__("Present Days")}</th>
+						<th class="ag-align-right">${__("Labour Cost")}</th>
+						<th class="ag-align-right">${__("Harvest Qty")}</th>
+					</tr></thead>
+						<tbody>${fieldRows}</tbody>
+					</table></div>
+				</div>
+			</div>
+		</section>`);
+
+		const repick = (key) => (event) => {
+			this[key] = event.target.value;
+			this.fillDashboardAccounting(content);
+		};
+		panel.find(".ag-fa-mode").on("change", repick("faMode"));
+		panel.find(".ag-fa-month").on("change", repick("faMonth"));
+		panel.find(".ag-fa-year").on("change", repick("faYear"));
+		panel.find(".ag-fa-from").on("change", repick("faFrom"));
+		panel.find(".ag-fa-to").on("change", repick("faTo"));
+
+		// only the detail area is redrawn: the figures above it have not changed, and
+		// re-fetching the month to swap one table would be a wasted trip
+		panel.find(".ag-fa-topic").on("click", (event) => {
+			this.faTopic = $(event.currentTarget).data("topic");
+			panel.find(".ag-fa-topic").removeClass("is-open");
+			$(event.currentTarget).addClass("is-open");
+			panel.find(".ag-fa-topic-head").text(this.faTopic);
+			panel.find(".ag-fa-detail-body")
+				.html(this.accountingDetailTable(details[this.faTopic], money, number));
+		});
+
+		// a field name opens the attendance report for that centre and the same period,
+		// which is where the days and the wages behind this row actually come from
+		panel.find(".ag-fa-field").on("click", (event) => {
+			const centre = $(event.currentTarget).data("centre");
+			this.attendanceFilters = {
+				from: period.from, to: period.to, location: [String(centre)], view: "present",
+			};
+			this.loadAttendanceReport();
+		});
+	}
+
 	async loadDashboard() {
 		this.setActive("dashboard");
 		this.setCrumb("Dashboard");
@@ -1324,11 +1655,11 @@ class AgriventurePortal {
 			const yearPicker = (this.fiscalYears || []).length
 				? '<div class="ag-fy-slot ag-list-filter"></div>'
 				: `<b>${this.escape(this.boot.fiscal_year || "—")}</b>`;
-			const summaryCards = (data.cards || []).map((card) => `<article class="ag-summary-card ag-summary-${card.kind}">
+			const summaryCards = (data.cards || []).map((card) => `<button type="button" class="ag-summary-card ag-summary-${card.kind}" data-kind="${this.escape(card.kind)}">
 				<span class="ag-summary-icon">${this.icon(card.icon, "md")}</span>
 				<strong>${this.escape(card.count)}</strong>
 				<small>${this.escape(card.label)}</small>
-			</article>`).join("");
+			</button>`).join("");
 			const recentRows = data.recent.map((row) => `<tr>
 				<td>${this.escape(row.document)}</td>
 				<td><button class="ag-doc-link" data-kind="${row.kind}" data-name="${this.escape(row.reference)}">${this.escape(row.reference)}</button></td>
@@ -1351,12 +1682,17 @@ class AgriventurePortal {
 					<div class="ag-financial-year"><span>FINANCIAL YEAR</span>${yearPicker}</div>
 				</div>
 				<div class="ag-summary-grid">${summaryCards}</div>
+				<div class="ag-fa-panel"></div>
 				${DASHBOARD_TABLES ? `<div class="ag-dashboard-grid">
 					<section class="ag-dashboard-card ag-recent-card"><header><b>Recent Activity</b><small>latest documents</small></header><div class="ag-dashboard-table"><table><thead><tr><th>Document</th><th>Reference</th><th>Date</th><th>Status</th></tr></thead><tbody>${recentRows}</tbody></table></div></section>
 					<section class="ag-dashboard-card ag-approval-card"><header><b>Pending Approvals</b><small>${data.pending.length} awaiting action</small></header><div class="ag-approval-body">${pending || `<div class="ag-empty-approval">${this.icon("check", "lg")}<b>No pending approvals</b><span>You are all caught up.</span></div>`}</div></section>
 				</div>` : ""}
 			</div>`);
 			this.buildFiscalPicker(content.find(".ag-fy-slot"));
+			content.find(".ag-summary-card").on("click", (event) => {
+				this.openAccountingList($(event.currentTarget).data("kind"));
+			});
+			this.fillDashboardAccounting(content);
 			content.find(".ag-doc-link").on("click", (event) => {
 				this.state.kind = $(event.currentTarget).data("kind");
 				this.openForm($(event.currentTarget).data("name"));
@@ -1581,24 +1917,73 @@ class AgriventurePortal {
 				"z-index": 1200,
 			});
 		};
-		// a blank first row, so a chosen value can be unset without the clear icon
-		const addBlankOption = () => {
+		// Unsetting a value belongs in the box, beside the value itself, not in a row at
+		// the foot of a list that has to be opened before it can be found.
+		const clearButton = $('<button type="button" class="ag-combo-clear" tabindex="-1"></button>')
+			.attr("aria-label", __("Clear"))
+			.html("&times;");
+		const syncClear = () => clearButton.toggleClass("ag-combo-clear-on",
+			Boolean(String(control.get_value() || "").trim()));
+		if (blank) {
+			const box = control.$wrapper?.find(".control-input").first();
+			if (box && box.length) {
+				box.addClass("ag-combo-has-clear").append(clearButton);
+				// mousedown is where the box takes focus and opens the list, so the clearing
+				// is left to the click and the focus never moves
+				clearButton.on("mousedown.agcombo", (event) => { event.preventDefault(); event.stopPropagation(); });
+				clearButton.on("click.agcombo", (event) => {
+					event.preventDefault();
+					event.stopPropagation();
+					state.stored = "";
+					state.searching = false;
+					input.attr("placeholder", idlePlaceholder).val("");
+					control.set_value("");
+					control.awesomplete?.close();
+					input.trigger("change");
+					syncClear();
+				});
+				// the value can change without the box being touched, so the cross is resynced
+				// after whatever moved it, not before
+				input.on("change.agcomboclear awesomplete-selectcomplete.agcomboclear blur.agcomboclear",
+					() => window.setTimeout(syncClear, 0));
+				window.setTimeout(syncClear, 0);
+			}
+		}
+
+		// "Create a new X" and "Advanced Search" both walk out of this theme: Advanced
+		// Search routes to the desk list, and Create routes to the desk form for any
+		// doctype without a quick entry. only_select takes both out of Awesomplete's own
+		// data, the keyboard included, and Create goes back below pointing at this portal.
+		control.df.only_select = true;
+		const portalKind = () => {
+			const target = control.df?.options;
+			const kinds = this.boot?.doctypes || {};
+			return target ? Object.keys(kinds).find((kind) => kinds[kind].doctype === target) || "" : "";
+		};
+		const addCreateOption = () => {
 			const list = dropdown();
-			if (!list || !list.length || list.children(".ag-combo-blank").length) return;
-			const blank = $('<li class="ag-combo-blank" role="option" aria-label="Blank"></li>');
-			blank.on("mousedown.agcombo click.agcombo", (event) => {
+			if (!list || !list.length || list.children(".ag-combo-create").length) return;
+			const kind = portalKind();
+			// no portal form for it, or no right to add one: then there is nothing to offer
+			if (!kind || !this.perms(kind).create) return;
+			const row = $('<li class="ag-combo-create" role="option"></li>')
+				.text(__("Create a new {0}", [__(control.df.options)]));
+			row.on("mousedown.agcombo click.agcombo", (event) => {
 				event.preventDefault();
 				event.stopPropagation();
-				state.stored = "";
-				state.searching = false;
-				input.attr("placeholder", idlePlaceholder).val("");
-				control.set_value("");
 				control.awesomplete?.close();
-				input.trigger("change");
+				endSearch(true);
+				// a form on screen is holding typing that has not been saved yet
+				if (this.state.view === "form") {
+					frappe.confirm(__("Leave this form and create a new {0}? Anything unsaved here is lost.",
+						[__(control.df.options)]), () => this.openPortalDoc(kind, null));
+					return;
+				}
+				this.openPortalDoc(kind, null);
 			});
 			// appended, never prepended: Awesomplete matches a clicked row to its suggestion by
 			// sibling index, so anything inserted above the real rows shifts every selection
-			list.append(blank);
+			list.append(row);
 		};
 		const resetDropdown = () => {
 			if (!clipped) return;
@@ -1617,7 +2002,7 @@ class AgriventurePortal {
 			window.addEventListener("resize", trackDropdown);
 		}
 		input.on("focus.agcombo click.agcombo", openSearch);
-		input.on("awesomplete-open.agcombo", () => { if (blank) addBlankOption(); markSelected(); placeDropdown(); });
+		input.on("awesomplete-open.agcombo", () => { addCreateOption(); markSelected(); placeDropdown(); });
 		input.on("input.agcombodrop", placeDropdown);
 		input.on("awesomplete-close.agcombo", resetDropdown);
 		input.on("awesomplete-selectcomplete.agcombo", () => { endSearch(false); resetDropdown(); });
@@ -1687,11 +2072,11 @@ class AgriventurePortal {
 		// form - and neither has anyone without create rights on it
 		const addButton = READ_ONLY_KINDS.includes(this.state.kind) || !this.perms().create
 			? ""
-			: `<button class="ag-button ag-button-primary ag-new" type="button">${this.icon("add", "xs")} Add ${item.title}</button>`;
+			: `<button class="ag-button ag-button-light ag-new" type="button">${this.icon("add", "xs")} Add ${item.title}</button>`;
 		// the fast way in: no centre, no name, just the face. The Add button stays for
 		// anyone whose photo cannot be matched.
 		const faceButton = this.state.kind === ATTENDANCE_KIND
-			? `<button class="ag-button ag-button-light ag-face-attendance" type="button">${this.icon("users", "xs")} ${__("Face Attendance")}</button>`
+			? `<button class="ag-button ag-button-primary ag-face-attendance" type="button">${this.icon("users", "xs")} ${__("Face Attendance")}</button>`
 			: "";
 		content.html(`<div class="ag-page-head"><h1>${item.title}</h1><div class="ag-page-head-actions">${faceButton}${addButton}</div></div>
 			<div class="ag-filter-toolbar" style="--ag-filter-cols:${definitions.length}" aria-label="${this.escape(item.title)} filters">${filters}${dateFilters}${filterField("clear", "", `<button class="ag-button ag-button-light ag-filter-clear" type="button" title="Clear filters">${this.icon("close", "xs")} Clear</button>`, true)}</div>
@@ -2180,7 +2565,12 @@ class AgriventurePortal {
 	formActions(doc) {
 		const docstatus = Number(doc.docstatus || 0);
 		const draft = docstatus === 0;
-		const buttons = [`<button class="ag-button ag-button-light ag-back" type="button">${this.icon("left", "xs")} Back to List</button>`];
+		// on a phone the row has to hold Back, print, Create and Cancel; the arrow
+		// already says where this goes, so the words do not have to
+		const narrow = window.matchMedia
+			&& window.matchMedia("(max-width:720px)").matches;
+		const backLabel = narrow ? __("Back") : __("Back to List");
+		const buttons = [`<button class="ag-button ag-button-light ag-back" type="button">${this.icon("left", "xs")} ${backLabel}</button>`];
 		// icon only, so the header stays short next to the workflow actions
 		if (doc.name && SHOW_PRINT_ACTIONS) {
 			buttons.push(`<button class="ag-button ag-button-light ag-icon-button ag-print" type="button" title="${__("Print")}" aria-label="${__("Print")}">${this.icon("printer", "sm")}</button>`);
@@ -2201,6 +2591,8 @@ class AgriventurePortal {
 		const stillOpen = (percent) => Number(percent || 0) < 100;
 		const rules = {
 			"purchase-receipt": { "Purchase Invoice": () => stillOpen(doc.per_billed) },
+			// nothing owing, nothing to collect - the desk drops Payment the same way
+			"sales-invoice": { "Payment": () => Number(doc.outstanding_amount || 0) > 0 },
 			"purchase-order": {
 				"Purchase Receipt": () => stillOpen(doc.per_received),
 				// forced off rather than removed, so the erpnext condition it replaces stays
@@ -2212,6 +2604,12 @@ class AgriventurePortal {
 		const targets = docstatus === 1
 			? (this.formMeta?.create_targets || [])
 				.filter((target) => !HIDDEN_CREATE_TARGETS.includes(target.doctype || target.label))
+				// a target this user cannot create is not offered. Most cashiers can read a
+				// Sales Invoice but not raise a Payment Entry against it, and a button that
+				// can only end in a permission error is worse than no button. The boot leaves
+				// out a kind it cannot read at all, so the two checks answer one question.
+				.filter((target) => !target.kind
+					|| (this.boot?.doctypes?.[target.kind] && this.perms(target.kind).create))
 				.filter((target) => {
 					const rule = rules[target.label] || rules[target.doctype];
 					return rule ? rule() : true;
@@ -2998,6 +3396,8 @@ class AgriventurePortal {
 			getField(["naming_series"]),
 			getField(["transaction_date"]),
 			purposeField && { ...purposeField, read_only: 0, hidden: 0, depends_on: null, read_only_depends_on: null },
+			// shown only for Customer Provided, by the doctype's own rule
+			getField(["customer"]),
 			getField(["schedule_date"]),
 			getField(["company"]),
 		].forEach((field) => addField(primaryGrid, field));
@@ -3009,6 +3409,10 @@ class AgriventurePortal {
 		// should the field ever be asked for again.
 		// Customize Form marks this read only on this site; the workspace lets it be chosen,
 		// without touching the DocType itself
+		// Where the stock comes from, for a transfer. Its depends_on is kept, so it
+		// appears only when the purpose asks for it - exactly as on the desk.
+		const sourceField = getField(["set_from_warehouse"], "Set Source Warehouse");
+		addField(itemDefaults, sourceField && { ...sourceField, read_only: 0, read_only_depends_on: null });
 		const storeField = getField(["set_warehouse"], "Set Warehouse");
 		addField(itemDefaults, storeField && { ...storeField, read_only: 0, read_only_depends_on: null, depends_on: null });
 		const itemTable = getField(["items"]);
@@ -3141,6 +3545,7 @@ class AgriventurePortal {
 		return `/api/method/agriventure.api.${method}?${query}`;
 	}
 
+
 	async loadAttendanceReport() {
 		this.state.view = "attendance-report";
 		this.setCrumb(__("Attendance Dashboard"));
@@ -3187,7 +3592,33 @@ class AgriventurePortal {
 			});
 			return made;
 		};
-		control("location", { fieldtype: "Link", options: "Centre and Location Details", label: __("Centre / Location"), placeholder: __("All Locations") });
+		// several at a time: Frappe's own tick-box list, not a single-pick box
+		const places = frappe.ui.form.make_control({
+			parent: content.find('[data-slot="location"]').addClass("ag-list-filter"),
+			df: {
+				fieldtype: "MultiSelectList",
+				label: __("Centre / Location"),
+				placeholder: __("All Locations"),
+				get_data: (txt) => frappe.db.get_link_options("Centre and Location Details", txt),
+			},
+			render_input: true,
+		});
+		places.set_value(state.location || []);
+		let lastPlaces = JSON.stringify(state.location || []);
+		// the control announces a change by writing an empty value, which the base
+		// control drops as "no change" from the second tick on, so the chosen list is
+		// read back off the control after a click instead of being waited for
+		const applyPlaces = frappe.utils.debounce(() => {
+			const chosen = (places.get_value() || []).filter(Boolean);
+			const signature = JSON.stringify(chosen);
+			if (signature === lastPlaces) return;
+			lastPlaces = signature;
+			state.location = chosen;
+			state.page = 1;
+			this.renderAttendanceReport();
+		}, 250);
+		places.$list_wrapper.on("click.agrep",
+			".selectable-item,.clear-selections,.select-all-options", applyPlaces);
 		control("worker", { fieldtype: "Link", options: "Labour Information", label: __("Worker"), placeholder: __("All Workers") });
 		// the doctype's own Leave values, not the reference app's Half Day / Full Day
 		control("leave", { fieldtype: "Select", options: "\nNo Leave\nFirst Half\nSecond Half", label: __("Leave Type") });
@@ -3220,7 +3651,7 @@ class AgriventurePortal {
 		return {
 			from_date: state.from,
 			to_date: state.to,
-			location: state.location || "",
+			location: JSON.stringify(state.location || []),
 			worker: state.worker || "",
 			leave_type: state.leave || "",
 			view: state.view || "present",
@@ -3250,7 +3681,9 @@ class AgriventurePortal {
 
 		const cards = [
 			[s.total_workers, __("Total Workers")],
-			[number(s.total_present), __("Total Present Days")],
+			s.period_days
+				? [`${number(s.avg_present)} / ${number(s.period_days)}`, __("Present Days / Worker")]
+				: [number(s.total_present), __("Total Present Days")],
 			[number(s.total_absent), __("Total Leave / Absent Days")],
 			[money(s.total_amount), __("Total Amount")],
 		].map(([value, label]) => `<div class="ag-rep-card"><b>${value}</b><span>${label}</span></div>`).join("");
@@ -3571,20 +4004,33 @@ class AgriventurePortal {
 			<div class="ag-report-body"><div class="ag-loading-panel">${__("Loading report...")}</div></div>`);
 
 		const locationHolder = content.find('[data-slot="location"]').addClass("ag-list-filter");
-		const location = frappe.ui.form.make_control({
+		// several at a time: Frappe's own tick-box list, not a single-pick box
+		const places = frappe.ui.form.make_control({
 			parent: locationHolder,
-			df: { fieldtype: "Link", options: "Centre and Location Details", label: __("Location"), placeholder: __("All Locations") },
+			df: {
+				fieldtype: "MultiSelectList",
+				label: __("Location"),
+				placeholder: __("All Locations"),
+				get_data: (txt) => frappe.db.get_link_options("Centre and Location Details", txt),
+			},
 			render_input: true,
 		});
-		location.set_value(state.location || "");
-		location.refresh();
-		location.$input?.attr({ placeholder: __("All Locations"), autocomplete: "off" });
-		this.bindComboSearch(location, __("Location"));
-		location.$input.on("change awesomplete-selectcomplete", () => {
-			state.location = location.get_value();
+		places.set_value(state.location || []);
+		let lastPlaces = JSON.stringify(state.location || []);
+		// the control announces a change by writing an empty value, which the base
+		// control drops as "no change" from the second tick on, so the chosen list is
+		// read back off the control after a click instead of being waited for
+		const applyPlaces = frappe.utils.debounce(() => {
+			const chosen = (places.get_value() || []).filter(Boolean);
+			const signature = JSON.stringify(chosen);
+			if (signature === lastPlaces) return;
+			lastPlaces = signature;
+			state.location = chosen;
 			state.page = 1;
 			this.renderProductionReport();
-		});
+		}, 250);
+		places.$list_wrapper.on("click.agprod",
+			".selectable-item,.clear-selections,.select-all-options", applyPlaces);
 
 		// Frappe's own searchable multi-select, rather than a hand-rolled dropdown
 		const itemHolder = content.find('[data-slot="items"]').addClass("ag-list-filter");
@@ -3640,7 +4086,7 @@ class AgriventurePortal {
 		return {
 			from_date: state.from,
 			to_date: state.to,
-			location: state.location || "",
+			location: JSON.stringify(state.location || []),
 			items: (state.items || []).join(","),
 		};
 	}
@@ -3895,6 +4341,10 @@ class AgriventurePortal {
 
 	loadFuelIssueReport() { return this.loadFuelReport("fuel-issue"); }
 
+	loadStockConsumptionReport() { return this.loadFuelReport("stock-consumption"); }
+
+	loadLabourShiftReport() { return this.loadFuelReport("labour-shift"); }
+
 	async loadFuelReport(report) {
 		const config = FUEL_REPORTS[report];
 		this.state.view = `${report}-report`;
@@ -3907,7 +4357,7 @@ class AgriventurePortal {
 		const dates = this.dateDefaults();
 		this.fuelFilters = this.fuelFilters || {};
 		this.fuelFilters[report] = this.fuelFilters[report] || {
-			from: dates.from, to: dates.to, mode: "table",
+			from: dates.from, to: dates.to, mode: "table", colView: "",
 			page: 1, pageSize: REPORT_PAGE_SIZES[0], columnSearch: {},
 		};
 		const state = this.fuelFilters[report];
@@ -3926,28 +4376,85 @@ class AgriventurePortal {
 			</div>
 			<div class="ag-filter-feedback" aria-live="polite"><span class="ag-filter-error" role="alert"></span></div>
 			<div class="ag-rep-modes">
-				<button type="button" class="ag-button ag-rep-mode" data-mode="table">${__("Table View")}</button>
-				<button type="button" class="ag-button ag-rep-mode" data-mode="graph">${__("Graph View")}</button>
+				${config.chart
+					? `<button type="button" class="ag-button ag-rep-mode" data-mode="table">${__("Table View")}</button>
+						<button type="button" class="ag-button ag-rep-mode" data-mode="graph">${__("Graph View")}</button>`
+					: ""}
+				${(config.views || []).length
+					? `<span class="ag-rep-mode-divider"></span>${config.views.map((view) =>
+						`<button type="button" class="ag-button ag-rep-colview" data-view="${view.key}">${__(view.label)}</button>`).join("")}`
+					: ""}
 				<span class="ag-rep-mode-spacer"></span>
 				<button type="button" class="ag-button ag-button-light ag-rep-export" data-format="xlsx">${this.icon("small-file", "xs")} ${__("Export Excel")}</button>
 				<button type="button" class="ag-button ag-button-light ag-rep-export" data-format="pdf">${this.icon("printer", "xs")} ${__("Export PDF")}</button>
 			</div>
 			<div class="ag-report-body"><div class="ag-loading-panel">${__("Loading report...")}</div></div>`);
 
+		// kept by key so one filter can clear another: an Item left over from a
+		// different Item Group would quietly return an empty report
+		const controls = {};
 		for (const filter of config.filters) {
 			const holder = content.find(`[data-slot="${filter.key}"]`).addClass("ag-list-filter");
+			if (filter.multi) {
+				// several at a time, each one dropped again by its own tick
+				const picker = frappe.ui.form.make_control({
+					parent: holder,
+					df: {
+						fieldtype: "MultiSelectList",
+						label: __(filter.label),
+						placeholder: __(filter.empty),
+						get_data: (txt) => frappe.db.get_link_options(filter.doctype, txt),
+					},
+					render_input: true,
+				});
+				controls[filter.key] = picker;
+				picker.set_value(state[filter.key] || []);
+				let last = JSON.stringify(state[filter.key] || []);
+				// the control announces a change by setting an empty model value, which the
+				// base control drops as "no change" from the second tick on. So the chosen
+				// list is read back off the control after a click instead of being waited for.
+				const applyMulti = frappe.utils.debounce(() => {
+					const chosen = (picker.get_value() || []).filter(Boolean);
+					const signature = JSON.stringify(chosen);
+					if (signature === last) return;
+					last = signature;
+					state[filter.key] = chosen;
+					for (const key of filter.clears || []) {
+						if (!state[key]) continue;
+						state[key] = "";
+						controls[key]?.set_value("");
+					}
+					state.page = 1;
+					this.renderFuelReport(report);
+				}, 250);
+				// bound on .multiselect-list, not the control's wrapper: Frappe stops the click
+				// on its own .dropdown-menu, so anything listening further out never hears a tick
+				picker.$list_wrapper.on("click.agfuelrep",
+					".selectable-item,.clear-selections,.select-all-options", applyMulti);
+				continue;
+			}
 			const control = frappe.ui.form.make_control({
 				parent: holder,
 				df: { fieldtype: "Link", options: filter.doctype, label: __(filter.label), placeholder: __(filter.empty) },
 				render_input: true,
 			});
-			if (filter.query) control.get_query = () => ({ filters: filter.query });
+			controls[filter.key] = control;
+			// a query may depend on what another filter holds, so it is worked out when
+			// the list is opened rather than fixed here
+			if (filter.query) control.get_query = () => ({
+				filters: typeof filter.query === "function" ? filter.query(state) : filter.query,
+			});
 			control.set_value(state[filter.key] || "");
 			control.refresh();
 			control.$input?.attr({ placeholder: __(filter.empty), autocomplete: "off" });
 			this.bindComboSearch(control, __(filter.label));
 			control.$input.on("change awesomplete-selectcomplete", () => {
 				state[filter.key] = control.get_value();
+				for (const key of filter.clears || []) {
+					if (!state[key]) continue;
+					state[key] = "";
+					controls[key]?.set_value("");
+				}
 				state.page = 1;
 				this.renderFuelReport(report);
 			});
@@ -3962,6 +4469,13 @@ class AgriventurePortal {
 		});
 		content.on("click.agfuelrep", ".ag-rep-mode", (event) => {
 			state.mode = $(event.currentTarget).data("mode");
+			this.renderFuelReport(report);
+		});
+		content.on("click.agfuelrep", ".ag-rep-colview", (event) => {
+			state.colView = $(event.currentTarget).data("view");
+			// a cut of the columns is something to read, so it brings the table back
+			state.mode = "table";
+			state.page = 1;
 			this.renderFuelReport(report);
 		});
 		content.on("click.agfuelrep", ".ag-rep-export", (event) => {
@@ -3988,7 +4502,11 @@ class AgriventurePortal {
 	fuelArgs(report) {
 		const state = (this.fuelFilters || {})[report] || {};
 		const args = { from_date: state.from, to_date: state.to };
-		for (const filter of FUEL_REPORTS[report].filters) args[filter.key] = state[filter.key] || "";
+		for (const filter of FUEL_REPORTS[report].filters) {
+			args[filter.key] = filter.multi
+				? JSON.stringify(state[filter.key] || [])
+				: state[filter.key] || "";
+		}
 		return args;
 	}
 
@@ -4000,6 +4518,16 @@ class AgriventurePortal {
 
 		content.find(".ag-rep-mode").each((_, node) => {
 			const active = $(node).data("mode") === state.mode;
+			$(node).toggleClass("ag-button-primary", active).toggleClass("ag-button-light", !active);
+		});
+
+		// a report may offer more than one cut of the same rows; the first is the one
+		// it opens on
+		const views = config.views || [];
+		const view = views.find((entry) => entry.key === state.colView) || views[0];
+		content.find(".ag-rep-colview").each((_, node) => {
+			// lit only while the table is up: on the chart neither cut is being shown
+			const active = state.mode === "table" && $(node).data("view") === view?.key;
 			$(node).toggleClass("ag-button-primary", active).toggleClass("ag-button-light", !active);
 		});
 
@@ -4021,7 +4549,12 @@ class AgriventurePortal {
 		}
 
 		const searches = state.columnSearch || {};
-		const filtered = data.rows.filter((row) => data.columns.every((column) => {
+		// only the columns this cut shows, so the header, the search boxes, the rows
+		// and the totals all describe the same table
+		const columns = view
+			? data.columns.filter((column) => view.columns.includes(column.key))
+			: data.columns;
+		const filtered = data.rows.filter((row) => columns.every((column) => {
 			const needle = searches[column.key];
 			return !needle || String(row[column.key] ?? "").toLowerCase().includes(needle);
 		}));
@@ -4039,22 +4572,28 @@ class AgriventurePortal {
 			return this.escape(String(row[column.key] ?? ""));
 		};
 
-		const head = data.columns.map((column) => `<th class="ag-align-${column.align}">${this.escape(column.label)}</th>`).join("");
-		const searchRow = data.columns.map((column) => `<td><input class="ag-col-search" type="text" data-col="${column.key}"
+		const head = columns.map((column) => `<th class="ag-align-${column.align}">${this.escape(column.label)}</th>`).join("");
+		const searchRow = columns.map((column) => `<td><input class="ag-col-search" type="text" data-col="${column.key}"
 			value="${this.escape(searches[column.key] || "")}" aria-label="${this.escape(column.label)}"></td>`).join("");
-		const rows = page.rows.map((row, index) => `<tr><td>${page.start + index + 1}</td>${data.columns
+		const rows = page.rows.map((row, index) => `<tr><td>${page.start + index + 1}</td>${columns
 			.map((column) => `<td class="ag-align-${column.align}">${cell(row, column)}</td>`).join("")}</tr>`).join("");
 
 		// the totals follow the column search, so they describe the table on screen
-		const foot = config.totals.map((total) => {
+		const foot = ((view && view.totals) || config.totals).map((total) => {
 			const sum = filtered.reduce((running, row) => running + Number(row[total.key] || 0), 0);
 			const shown = total.money ? this.reportMoney(sum) : this.reportNumber(sum);
-			return `<tr><td colspan="${data.columns.length}" class="ag-align-right">${__(total.label)}</td>
+			return `<tr><td colspan="${columns.length}" class="ag-align-right">${__(total.label)}</td>
 				<td class="ag-align-right">${shown}</td></tr>`;
 		}).join("");
 
+		// what these figures cover, said out loud over the table
+		const captionText = data.caption || data.summary?.caption || "";
+		const caption = captionText
+			? `<div class="ag-rep-caption">${this.escape(captionText)}</div>`
+			: "";
+
 		body.html(filtered.length
-			? `<div class="ag-rep-table"><table>
+			? `${caption}<div class="ag-rep-table"><table>
 					<thead><tr><th>#</th>${head}</tr>
 						<tr class="ag-col-search-row"><td></td>${searchRow}</tr></thead>
 					<tbody>${rows}</tbody>
@@ -4249,7 +4788,7 @@ class AgriventurePortal {
 			secondary_action: open.length
 				? () => {
 					dialog.hide();
-					frappe.set_route("point-of-sale");
+					frappe.set_route(PORTAL_ROUTE, "point-of-sale");
 				}
 				: null,
 			async primary_action({ company, pos_profile, balance_details }) {
@@ -4268,7 +4807,7 @@ class AgriventurePortal {
 					return;
 				}
 				dialog.hide();
-				frappe.set_route("point-of-sale");
+				frappe.set_route(PORTAL_ROUTE, "point-of-sale");
 			},
 		});
 		dialog.show();
@@ -4423,8 +4962,20 @@ class AgriventurePortal {
 			allowRateChange: Boolean(profile.allow_rate_change),
 			items: [],
 			payments: (profile.payments || []).map((row) => ({ mode_of_payment: row.mode_of_payment, amount: 0 })),
+			// which of this till's modes are cash, so an overpayment can be read for
+			// what it is. Fetched once here rather than per keystroke.
+			modeTypes: {},
 			invoiceName: null,
 		};
+
+		try {
+			this.posCart.modeTypes = await frappe.xcall(
+				"agriventure.portal_extras.payment_mode_types",
+				{ modes: (profile.payments || []).map((row) => row.mode_of_payment) }) || {};
+		} catch (error) {
+			// not knowing the types only costs the warning, never the sale
+			console.error(error);
+		}
 
 		content.html(`<div class="ag-pos-checkout">
 			<section class="ag-pos-catalog">
@@ -4730,6 +5281,7 @@ class AgriventurePortal {
 				<div class="ag-pos-payment-remaining"><span>${__("Remaining")}</span><b>${this.reportMoney(doc.grand_total)}</b></div>
 			</div>
 			<div class="ag-pos-payment-rows"></div>
+			<div class="ag-pos-payment-warn" role="alert" hidden></div>
 			<button type="button" class="ag-button ag-button-light ag-pos-payment-add-row">${__("Add Payment Method")}</button>
 			<button type="button" class="ag-button ag-button-primary ag-pos-payment-submit">${__("Complete Order")}</button>
 		</div>`);
@@ -4761,9 +5313,31 @@ class AgriventurePortal {
 		this.renderPosPayment();
 	}
 
+	// Money taken over the bill on anything but cash.
+	//
+	// ERPNext treats any excess as change and posts it to the profile's cash
+	// account, whatever it was paid with. On a card or UPI that is money the
+	// drawer never held, so the cash tally ends the day short by exactly this
+	// much - and the customer cannot be handed the difference over the counter
+	// either; it has to go back the way it came.
+	posElectronicOverpay() {
+		const cart = this.posCart;
+		if (!cart) return 0;
+		const rows = (cart.payments || []).filter((row) => row.mode_of_payment && flt(row.amount) > 0);
+		if (!rows.length) return 0;
+		if (rows.some((row) => (cart.modeTypes || {})[row.mode_of_payment] === "Cash")) return 0;
+		const paid = rows.reduce((sum, row) => sum + flt(row.amount), 0);
+		const over = paid - flt(cart.serverDoc.grand_total);
+		return over > 0.005 ? over : 0;
+	}
+
 	renderPosPayment() {
 		const cart = this.posCart;
-		const modes = (cart.profile.payments || []).map((row) => row.mode_of_payment);
+		const modes = (cart.profile.payments || []).map((row) => row.mode_of_payment)
+			// a mode already on a row stays listed, so an older invoice still shows
+			// what it was taken on
+			.filter((mode) => !POS_HIDDEN_MODES.includes(mode)
+				|| cart.payments.some((row) => row.mode_of_payment === mode));
 		const rows = this.wrapper.find(".ag-pos-payment-rows");
 		rows.html(cart.payments.map((row, index) => `<div class="ag-pos-payment-row">
 				<select class="ag-pos-payment-mode" data-index="${index}">
@@ -4775,8 +5349,23 @@ class AgriventurePortal {
 			</div>`).join(""));
 		const paid = cart.payments.reduce((sum, row) => sum + flt(row.amount), 0);
 		const remaining = flt(cart.serverDoc.grand_total) - paid;
-		this.wrapper.find(".ag-pos-payment-remaining b").html(this.reportMoney(remaining));
-		this.wrapper.find(".ag-pos-payment-remaining").toggleClass("ag-pos-payment-over", remaining < -0.005);
+		// more handed over than the sale comes to is change, not a shortfall: the
+		// label flips and the figure is shown the way it will be handed back
+		const over = remaining < -0.005;
+		const box = this.wrapper.find(".ag-pos-payment-remaining");
+		box.find("span").text(over ? __("Change") : __("Remaining"));
+		box.find("b").html(this.reportMoney(over ? -remaining : remaining));
+		box.toggleClass("ag-pos-payment-over", over);
+		// change on a card or a handset is not change at all - say so here, while
+		// the amount is still being typed
+		const stranded = this.posElectronicOverpay();
+		const note = this.wrapper.find(".ag-pos-payment-warn");
+		if (stranded) {
+			note.text(__("{0} more than the bill. This cannot be handed back from the drawer - refund it the same way it was paid.",
+				[this.reportMoney(stranded)])).removeAttr("hidden");
+		} else {
+			note.empty().attr("hidden", "hidden");
+		}
 	}
 
 	async submitPosInvoice() {
@@ -4796,6 +5385,15 @@ class AgriventurePortal {
 		if (paid < flt(cart.serverDoc.grand_total) - 0.005 && !partial) {
 			frappe.show_alert({ message: __("Paid amount must cover the grand total"), indicator: "orange" });
 			return;
+		}
+
+		const stranded = this.posElectronicOverpay();
+		if (stranded) {
+			const goOn = await new Promise((resolve) => frappe.confirm(
+				__("{0} more than the bill has been taken, and not in cash. It will be booked as change out of the cash drawer, which is not where it came from. Refund it the same way it was paid. Continue?",
+					[this.reportMoney(stranded)]),
+				() => resolve(true), () => resolve(false)));
+			if (!goOn) return;
 		}
 
 		const freeze = frappe.dom.freeze(__("Submitting order..."));
@@ -5054,6 +5652,46 @@ class AgriventurePortal {
 					"status", "po_no", "po_date",
 				],
 				unhide: ["consolidated_invoice", "outstanding_amount", "status"],
+				tables: {
+					items: ["item_code", "qty", "uom", "rate", "amount", "warehouse"],
+					taxes: ["charge_type", "account_head", "rate", "tax_amount", "total"],
+					payments: ["mode_of_payment", "amount", "base_amount"],
+				},
+			},
+			// The invoice a POS shift consolidates into, and the one the money is actually
+			// collected against. Same shape as the POS Invoice above so the two read alike;
+			// is_consolidated is surfaced because it explains where this one came from.
+			"sales-invoice": {
+				fields: [
+					// Details
+					"naming_series", "customer", "customer_name",
+					"is_pos", "is_consolidated", "is_return", "return_against",
+					"company", "posting_date", "posting_time", "due_date",
+					// Accounting dimensions
+					"cost_center", "project",
+					// Currency
+					"currency", "selling_price_list",
+					// Warehouse and items
+					"set_warehouse", "update_stock", "items",
+					"total_qty", "total", "net_total",
+					// Taxes
+					"taxes_and_charges", "taxes", "total_taxes_and_charges",
+					// Discount
+					"apply_discount_on", "additional_discount_percentage", "discount_amount",
+					// Totals - outstanding sits here because it is what decides the status
+					"grand_total", "rounding_adjustment", "rounded_total",
+					"total_advance", "outstanding_amount",
+					// Payments - what the till already took, before any Payment Entry
+					"payments", "paid_amount", "change_amount",
+					// Accounting - the receivable this sits against
+					"debit_to",
+					// Address & Contact
+					"customer_address", "address_display", "contact_person", "contact_display",
+					"shipping_address_name", "shipping_address", "territory",
+					// More Info
+					"status", "po_no", "po_date", "remarks",
+				],
+				unhide: ["is_consolidated", "outstanding_amount", "status", "debit_to"],
 				tables: {
 					items: ["item_code", "qty", "uom", "rate", "amount", "warehouse"],
 					taxes: ["charge_type", "account_head", "rate", "tax_amount", "total"],
@@ -7674,13 +8312,44 @@ class AgriventurePortal {
 			// person's own centres - the dropdown offered all eight, so it is left
 			// hidden. Uncomment to bring it back.
 			// panel.find(".ag-face-centre").removeAttr("hidden");
-			choices.removeAttr("hidden").html(result.centres.map((name) =>
-				`<button type="button" class="ag-button ag-button-light" data-centre="${this.escape(name)}">${this.escape(name)}</button>`).join(""));
-			choices.find("button").on("click", async (event) => {
-				const chosen = $(event.currentTarget).data("centre");
-				// remembered for the rest of the session - this is the farm we are standing at
-				if (prepared) prepared.centre = chosen;
-				panel.find(".ag-face-centre-pick").val(chosen);
+			// The list is built at the bottom of the panel, under the camera and the
+			// Switch Camera button. On a phone that is off the screen: the question
+			// was being asked where nobody could see the answer. It is moved up to
+			// sit directly under the question itself, and scrolled to.
+			const status = panel.find(".ag-face-status");
+			if (status.length) choices.insertAfter(status);
+			// Tick boxes, not single taps: a day spent at two farms is a real day here,
+			// and one tap could only ever name one of them. The order they are ticked
+			// in is kept - the first is the one the attendance itself will carry.
+			choices.removeAttr("hidden").html(
+				`<b class="ag-face-choices-head">${__("Tick where you are")}</b>`
+				+ result.centres.map((name) =>
+				`<label class="ag-face-choice"><input type="checkbox" value="${this.escape(name)}"><span>${this.escape(name)}</span></label>`).join("")
+				+ `<button type="button" class="ag-face-confirm" disabled>${__("Confirm")}</button>`);
+			if (choices[0]) choices[0].scrollIntoView({ behavior: "smooth", block: "center" });
+
+			const order = [];
+			const confirm = choices.find(".ag-face-confirm");
+			choices.find("input[type=checkbox]").on("change", (event) => {
+				const name = event.target.value;
+				const at = order.indexOf(name);
+				if (event.target.checked) {
+					if (at === -1) order.push(name);
+				} else if (at !== -1) {
+					order.splice(at, 1);
+				}
+				$(event.target).closest(".ag-face-choice").toggleClass("is-ticked", event.target.checked);
+				confirm.prop("disabled", !order.length);
+				confirm.text(order.length > 1
+					? __("Confirm {0} centres", [order.length])
+					: __("Confirm"));
+			});
+
+			confirm.on("click", async () => {
+				if (!order.length) return;
+				// remembered for the rest of the session - the farm we are standing at
+				if (prepared) prepared.centre = order[0];
+				panel.find(".ag-face-centre-pick").val(order[0]);
 				say(__("Checking..."), "muted");
 				try {
 					const again = await frappe.xcall("agriventure.portal_extras.face_mark_attendance", {
@@ -7689,7 +8358,7 @@ class AgriventurePortal {
 						longitude: coords?.longitude,
 						// as a decision, not a hint: this is the only thing that can settle a
 						// centre for somebody whose record does not name one
-						chosen_centre: chosen,
+						chosen_centre: JSON.stringify(order),
 					});
 					this.showFaceResult(dialog, again, marked, imageData, coords, prepared);
 				} catch (error) {
@@ -7755,20 +8424,23 @@ class AgriventurePortal {
 			},
 		});
 		// the stream must stop however the dialog closes, not only on capture
+		dialog.$wrapper.addClass("ag-face-modal");
 		dialog.onhide = () => stopCamera();
 		dialog.show();
 
 		const wrapper = dialog.fields_dict.camera_html.$wrapper;
 		const video = document.createElement("video");
-		video.style.cssText = "width:100%;border-radius:10px;background:#000";
+		video.className = "ag-face-video";
 		video.setAttribute("playsinline", true);
 		video.setAttribute("autoplay", true);
 		video.setAttribute("muted", true);
-		wrapper.append(video);
+		const cam = $('<div class="ag-face-cam"></div>');
+		wrapper.append(cam);
+		cam.append(video);
 		dialog.video_element = video;
 
-		const switchButton = $(`<button type="button" class="btn btn-secondary btn-sm mt-2">${__("Switch Camera")}</button>`);
-		wrapper.append(switchButton);
+		const switchButton = $(`<button type="button" class="ag-face-switch" title="${__("Switch Camera")}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h3l2-2h8l2 2h3v12H3z"/><circle cx="12" cy="13" r="3.2"/><path d="M15.5 9.5l1.6-1.6"/></svg><span>${__("Flip")}</span></button>`);
+		cam.append(switchButton);
 		switchButton.on("click", () => {
 			facingMode = facingMode === "user" ? "environment" : "user";
 			startCamera();
@@ -7783,11 +8455,16 @@ class AgriventurePortal {
 			// getUserMedia refuses for several quite different reasons, and "Camera not
 			// available" sent every one of them to the same dead end. The name it throws
 			// says which, so the message can say what to actually do about it.
+			// Inside the app there is no address bar and no padlock, so that sentence sent
+			// people looking for a control that is not there. The app has its own answer.
+			const blocked = document.documentElement.classList.contains("agri-app") || window.Capacitor
+				? __("The app does not have camera permission. Open Android Settings > Apps > Agriventure > Permissions and allow Camera. If Camera is not listed there, the app needs to be rebuilt with camera permission.")
+				: __("The browser is blocking the camera. Allow camera access for this site from the padlock in the address bar, then try again.");
 			const reasons = {
 				NotFoundError: __("No camera is attached to this device."),
 				DevicesNotFoundError: __("No camera is attached to this device."),
-				NotAllowedError: __("The browser is blocking the camera. Allow camera access for this site from the padlock in the address bar, then try again."),
-				PermissionDeniedError: __("The browser is blocking the camera. Allow camera access for this site from the padlock in the address bar, then try again."),
+				NotAllowedError: blocked,
+				PermissionDeniedError: blocked,
 				NotReadableError: __("The camera is already in use by another app or tab. Close it and try again."),
 				TrackStartError: __("The camera is already in use by another app or tab. Close it and try again."),
 				OverconstrainedError: __("This camera cannot be used in the requested mode."),
@@ -8188,21 +8865,27 @@ class AgriventurePortal {
 		const panel = $('<div class="ag-fuel-stock" hidden></div>').insertAfter(content.find(".ag-form-head"));
 		this.drawFuelStock = async () => {
 			const warehouse = this.fuelValue("warehouse");
+			// the entry's own date decides which day's stock is shown
+			const onDate = this.fuelValue("date");
 			if (!warehouse) return void panel.attr("hidden", "hidden").empty();
 			let stock;
 			try {
-				stock = await frappe.xcall(FUEL_STOCK_METHOD, { warehouse });
+				stock = await frappe.xcall(FUEL_STOCK_METHOD, { warehouse, on_date: onDate });
 			} catch (error) {
 				// not worth interrupting the form over, but not worth hiding either
 				console.error("fuel stock card", error);
 				return void panel.attr("hidden", "hidden").empty();
 			}
-			if (this.fuelValue("warehouse") !== warehouse) return; // moved on already
+			if (this.fuelValue("warehouse") !== warehouse
+				|| this.fuelValue("date") !== onDate) return; // moved on already
 			const tile = (fuel) => {
 				const litres = flt((stock || {})[fuel]);
 				return `<div class="ag-fuel-tile${litres < FUEL_FLOOR[fuel] ? " is-low" : ""}"><span>${__(fuel)}</span><b>${litres} L</b></div>`;
 			};
-			panel.html(`<div class="ag-fuel-stock-head">${__("Stock in {0}", [this.escape(warehouse)])}</div><div class="ag-fuel-stock-grid">${tile("Diesel")}${tile("Petrol")}</div>`).removeAttr("hidden");
+			const when = onDate && onDate !== frappe.datetime.get_today()
+				? __("Stock in {0} on {1}", [this.escape(warehouse), frappe.datetime.str_to_user(onDate)])
+				: __("Stock in {0}", [this.escape(warehouse)]);
+			panel.html(`<div class="ag-fuel-stock-head">${when}</div><div class="ag-fuel-stock-grid">${tile("Diesel")}${tile("Petrol")}</div>`).removeAttr("hidden");
 		};
 		this.drawFuelStock();
 		// read once on open as well: the warehouse arrives with a default on it, so the
@@ -8216,9 +8899,11 @@ class AgriventurePortal {
 		if (df.fieldname === "item") control.get_query = () => ({ filters: { item_group: "Fuel" } });
 		if (df.fieldname === "location") control.get_query = () => ({ filters: [["name", "not in", ["Mahurzari"]]] });
 		if (!control.$input) return;
-		if (["warehouse", "item"].includes(df.fieldname)) {
+		// date is in this list too: the card and the availability check both read
+		// the balance as at the entry's date, so changing it has to re-ask
+		if (["warehouse", "item", "date"].includes(df.fieldname)) {
 			control.$input.on("change.agfuel awesomplete-selectcomplete.agfuel", () => {
-				if (df.fieldname === "warehouse") this.drawFuelStock?.();
+				if (["warehouse", "date"].includes(df.fieldname)) this.drawFuelStock?.();
 				this.readFuelAvailability();
 			});
 		}
@@ -8240,14 +8925,17 @@ class AgriventurePortal {
 		const item = this.fuelValue("item");
 		const warehouse = this.fuelValue("warehouse");
 		if (!item || !warehouse) return;
-		let bin;
+		// the same dated balance the card shows - checking against today would pass
+		// a quantity the entry's own date cannot cover
+		const onDate = this.fuelValue("date");
+		let stock;
 		try {
-			bin = await frappe.db.get_value("Bin", { item_code: item, warehouse }, "actual_qty");
+			stock = await frappe.xcall(FUEL_STOCK_METHOD, { warehouse, on_date: onDate });
 		} catch (error) {
 			return; // nothing to compare against; the server still refuses a short issue
 		}
 		if (this.fuelValue("item") !== item || this.fuelValue("warehouse") !== warehouse) return;
-		this.fuelAvailable = flt(bin?.message?.actual_qty);
+		this.fuelAvailable = flt((stock || {})[item]);
 		// hidden on the desk form too, and only the save check reads it
 		this.extraFieldValues.diesel_in_stockltr = this.fuelAvailable;
 	}
@@ -8911,9 +9599,72 @@ class AgriventurePortal {
   try {
     var isApp = (window.Capacitor && (window.Capacitor.isNativePlatform ? window.Capacitor.isNativePlatform() : true)) ||
                 /AgriventureApp/i.test(navigator.userAgent || "");
-    if (!isApp) return;
-    var s = document.createElement("script");
-    s.src = "/assets/agriventure/js/agriventure-app.js?v=" + Date.now();
-    document.head.appendChild(s);
+    // A phone browser has the same child tables that do not fit, so it gets the
+    // responsive half of agriventure-app.js; the native half stays in the app.
+    //
+    // That file is maintained by whoever builds the APK and gets uploaded over the
+    // top of this server's copy - twice on 5 Oct alone - so edits made inside it do
+    // not survive. The three it needs are therefore applied HERE, to the text, on
+    // the way in: the file is fetched, adapted and run. Their uploads keep working
+    // and keep these fixes, and nothing of theirs is overwritten.
+    //
+    // Every replacement is optional by design: if their copy no longer contains a
+    // line, that one patch is skipped and the file still runs unmodified.
+    var phone = window.matchMedia
+        ? window.matchMedia("(max-width:720px)")
+        : { matches: false, addEventListener: null };
+    var loaded = false;
+
+    function adapt(src) {
+        // 1. the gate: a phone browser is let in, the desktop website is not
+        src = src.replace("if (!isApp) return;",
+            'if (!isApp && !(window.matchMedia && window.matchMedia("(max-width:720px)").matches)) return;');
+
+        // 2. the app's own look stays the app's - the website keeps its own colours
+        src = src.replace('document.documentElement.classList.add("agri-app");',
+            'if (isApp) document.documentElement.classList.add("agri-app");');
+        src = src.replace('document.body && document.body.classList.add("agri-app");',
+            'if (isApp) document.body && document.body.classList.add("agri-app");');
+
+        // 3. tab bar, pull-to-refresh and the update chip are the app's furniture;
+        //    a browser has all three of its own
+        src = src.replace("buildBar();", "if (isApp) buildBar();")
+            .replace("wirePTR();", "if (isApp) wirePTR();")
+            .replace("setupVersion();", "if (isApp) setupVersion();");
+
+        // 4. a card chip shows the cell's value, not the label and the fieldname too
+        //    (a portal cell is a whole Frappe control, and under developer_mode it
+        //    carries a tooltip-content span - so "Required By 12-09-2026 schedule_date")
+        src = src.replace(
+            'val: inp ? String(inp.value || "").trim() : tds[i].textContent.trim()',
+            'val: (function (td) {'
+                + 'var c = td.querySelector("input, select, textarea");'
+                + 'if (c) return String(c.value || "").trim();'
+                + 'var s = td.querySelector(".control-value, .static-area");'
+                + 'if (s) return s.textContent.trim();'
+                + 'var k = td.cloneNode(true);'
+                + 'k.querySelectorAll(".tooltip-content, .control-label, .help-box")'
+                + '.forEach(function (n) { n.remove(); });'
+                + 'return k.textContent.replace(/\\s+/g, " ").trim();'
+            + '})(tds[i])');
+        return src;
+    }
+
+    function load() {
+        if (loaded) return;
+        loaded = true;
+        fetch("/assets/agriventure/js/agriventure-app.js?v=" + Date.now())
+            .then(function (r) { return r.text(); })
+            .then(function (src) { (0, eval)(adapt(src)); })
+            .catch(function (e) { console.error(e); });
+    }
+
+    if (isApp || phone.matches) return load();
+    // a window that only becomes narrow later - resized, or device emulation
+    // switched on with the page already open - still needs it
+    try {
+        if (phone.addEventListener) phone.addEventListener("change", function (e) { if (e.matches) load(); });
+        else if (phone.addListener) phone.addListener(function (e) { if (e.matches) load(); });
+    } catch (e) {}
   } catch (e) {}
 })();
